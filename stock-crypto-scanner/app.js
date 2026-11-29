@@ -269,7 +269,7 @@ function openAssetDetail(asset){
   ];
   const ec=asset.earlyConditions||{};
   const checklistHtml=Object.keys(ec).length?`<h3>เกณฑ์ต้นรอบรายวัน (${asset.earlyScore??0}%)</h3><div class="early-checklist">${condLabels.map(([k,label])=>`<div class="early-item ${ec[k]?'pass':'fail'}"><span>${label}</span><b>${ec[k]?'✓ ผ่าน':'✗'}</b></div>`).join('')}</div>`:'';
-  const pfUrl=`portfolio.html?symbol=${encodeURIComponent(asset.symbol)}&market=${encodeURIComponent(asset.market)}&currency=${encodeURIComponent(asset.liquidityCurrency||cur)}`;
+  const wlUrl=`watchlist.html?asset=${encodeURIComponent(assetKey(asset))}`;
   const cpUrl=`average-cost.html?symbol=${encodeURIComponent(asset.symbol)}&currency=${encodeURIComponent(asset.liquidityCurrency||cur)}`;
   document.querySelector('#detail-body').innerHTML=`
     <div class="detail-metrics">
@@ -282,7 +282,7 @@ function openAssetDetail(asset){
     </div>
     ${checklistHtml}
     <div class="detail-actions">
-      <a class="detail-link-btn" href="${pfUrl}">+ เพิ่มเข้า Portfolio</a>
+      <a class="detail-link-btn" href="${wlUrl}">★ ดูข้อมูลเชิงลึก (Watchlist)</a>
       <a class="detail-link-btn secondary" href="${cpUrl}">วางแผนซื้อเพิ่ม (CostPilot)</a>
     </div>`;
   dialog.showModal?.();

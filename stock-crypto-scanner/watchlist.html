@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1018">
+  <title>Watchlist · วิเคราะห์เชิงลึกรายสินทรัพย์ — MarketScope</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=watchlist-v1">
+  <link rel="stylesheet" href="screener.css?v=watchlist-v1">
+  <link rel="stylesheet" href="brand.css?v=watchlist-v1">
+  <link rel="stylesheet" href="portfolio.css?v=watchlist-v1">
+  <link rel="stylesheet" href="watchlist.css?v=watchlist-v1">
+  <link rel="icon" type="image/png" href="favicon.png">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand logo-brand" href="index.html" aria-label="MarketScope ภาพรวมตลาด"><img src="marketscope-logo.png" alt="MarketScope — Stock · Crypto · Screener" width="1000" height="275"></a>
+      <div class="side-label">WORKSPACE</div>
+      <a class="nav" href="index.html"><span>▦</span> ภาพรวมตลาด</a>
+      <a class="nav mobile-nav" href="index.html#screener"><span>⌕</span> Stock &amp; Crypto screener</a>
+      <a class="nav watchlist-link active" href="watchlist.html" aria-current="page"><span>★</span> Watchlist · ติดตามเชิงลึก</a>
+      <a class="nav portfolio-link" href="portfolio.html"><span>◔</span> Portfolio · พอร์ตของฉัน</a>
+      <a class="nav calculator-link" href="average-cost.html"><span>∑</span> CostPilot · วางแผนต้นทุน</a>
+      <div class="sidebar-bottom"><p>เจาะลึกข้อมูลรายสินทรัพย์<br>กราฟ สัญญาณ RS และโน้ตส่วนตัว</p></div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="breadcrumb">เครื่องมือ <span>/</span> <b>Watchlist</b></div>
+        <a class="back-link" href="index.html">← กลับไป Screener</a>
+      </header>
+
+      <section class="wl-heading">
+        <span class="eyebrow">WATCHLIST · DEEP ASSET RESEARCH</span>
+        <h1>Watchlist<br><span>เจาะลึกข้อมูลรายสินทรัพย์</span></h1>
+        <p>รวมหุ้นไทย หุ้นสหรัฐ และคริปโทที่ติดตาม ดูกราฟราคาย้อนหลัง คะแนนสัญญาณ RSI/EMA/Breakout,<br>Relative Strength เทียบตลาด เกณฑ์ต้นรอบ และบันทึกแผนการเทรดส่วนตัวในหน้าเดียว</p>
+      </section>
+
+      <section class="wl-toolbar" aria-label="ค้นหาและเพิ่มสินทรัพย์">
+        <div class="wl-search-wrap">
+          <input id="wl-search" type="search" autocomplete="off" placeholder="ค้นหาหุ้นไทย หุ้นสหรัฐ หรือคริปโท (เช่น PTT, NVDA, BTC) เพื่อดูข้อมูลเชิงลึกหรือเพิ่มเข้า Watchlist...">
+          <div id="wl-search-results" class="wl-search-results" hidden></div>
+        </div>
+        <div class="wl-toolbar-right">
+          <span id="wl-sync-status" class="wl-sync-status">กำลังโหลดข้อมูลตลาด...</span>
+          <button type="button" id="wl-export" class="secondary-action">คัดลอก Watchlist JSON (LINE)</button>
+          <span id="wl-export-msg" class="wl-sync-status" role="status"></span>
+        </div>
+      </section>
+
+      <div class="wl-layout">
+        <aside class="wl-sidebar-card" aria-label="รายการใน Watchlist">
+          <div class="wl-sidebar-head">
+            <h2>★ รายการที่ติดตาม</h2>
+            <span id="wl-count" class="wl-count-badge">0 รายการ</span>
+          </div>
+          <div class="wl-filter-row" role="group" aria-label="กรองตลาด">
+            <button type="button" class="wl-filter-pill active" data-market="All">ทั้งหมด</button>
+            <button type="button" class="wl-filter-pill" data-market="Thai">TH Stock</button>
+            <button type="button" class="wl-filter-pill" data-market="US">US Stock</button>
+            <button type="button" class="wl-filter-pill" data-market="Crypto">Crypto</button>
+          </div>
+          <select id="wl-sort" class="wl-sort-select" aria-label="เรียงลำดับ Watchlist">
+            <option value="score">เรียงตามคะแนนสูงสุด</option>
+            <option value="change">เรียงตามเปลี่ยนแปลง 24 ชม.</option>
+            <option value="symbol">เรียงตามชื่อ A–Z</option>
+          </select>
+          <div id="watchlist-items" class="wl-items">
+            <div class="wl-empty"><p>กำลังโหลดรายการ...</p></div>
+          </div>
+        </aside>
+
+        <section id="watchlist-detail" class="wl-detail-panel" aria-label="ข้อมูลโดยละเอียดของสินทรัพย์">
+          <div class="wl-detail-placeholder">
+            <h2>กำลังเตรียมข้อมูลสินทรัพย์...</h2>
+          </div>
+        </section>
+      </div>
+
+      <footer>MarketScope · Watchlist เจาะลึกรายสินทรัพย์ <span>ข้อมูลเพื่อประกอบการศึกษาเท่านั้น · ไม่ใช่คำแนะนำการลงทุน</span></footer>
+    </main>
+  </div>
+
+  <nav class="mobile-tab-bar" aria-label="เมนูหลักมือถือ">
+    <a class="mobile-tab" href="index.html"><span>▦</span><small>ภาพรวม</small></a>
+    <a class="mobile-tab" href="index.html#screener"><span>⌕</span><small>Screener</small></a>
+    <a class="mobile-tab active" href="watchlist.html" aria-current="page"><span>★</span><small>Watchlist</small></a>
+    <a class="mobile-tab" href="portfolio.html"><span>◔</span><small>พอร์ต</small></a>
+    <a class="mobile-tab" href="average-cost.html"><span>∑</span><small>CostPilot</small></a>
+  </nav>
+
+  <script src="watchlist.js?v=watchlist-v1"></script>
+</body>
+</html>
