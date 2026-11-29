@@ -8,10 +8,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=portfolio-v4">
-  <link rel="stylesheet" href="screener.css?v=portfolio-v4">
-  <link rel="stylesheet" href="brand.css?v=portfolio-v4">
-  <link rel="stylesheet" href="portfolio.css?v=portfolio-v4">
+  <link rel="stylesheet" href="style.css?v=portfolio-v6">
+  <link rel="stylesheet" href="screener.css?v=portfolio-v6">
+  <link rel="stylesheet" href="brand.css?v=portfolio-v6">
+  <link rel="stylesheet" href="portfolio.css?v=portfolio-v6">
   <link rel="icon" type="image/png" href="favicon.png">
 </head>
 <body>
@@ -23,7 +23,7 @@
       <a class="nav mobile-nav" href="index.html#screener"><span>⌕</span> Stock &amp; Crypto screener</a>
       <a class="nav portfolio-link active" href="portfolio.html" aria-current="page"><span>◔</span> Portfolio · พอร์ตของฉัน</a>
       <a class="nav calculator-link" href="average-cost.html"><span>∑</span> CostPilot · วางแผนต้นทุน</a>
-      <div class="sidebar-bottom"><p>บันทึกพอร์ตหลายสินทรัพย์<br>คำนวณสัดส่วน % อัตโนมัติ</p></div>
+      <div class="sidebar-bottom"><p>ดึงพอร์ตจาก Google Sheets<br>คำนวณสัดส่วน % อัตโนมัติ</p></div>
     </aside>
 
     <main class="main">
@@ -34,8 +34,8 @@
 
       <section class="portfolio-heading">
         <span class="eyebrow">MULTI-ASSET PORTFOLIO · ALLOCATION TRACKER</span>
-        <h1>พอร์ตการลงทุน<br><span>ดูสัดส่วน % ทุกสินทรัพย์</span></h1>
-        <p>เพียงกรอกชื่อสินทรัพย์ ต้นทุนต่อหน่วย และจำนวนที่ถือ ระบบคำนวณสัดส่วน % ของแต่ละสินทรัพย์<br>และเทียบราคาตลาดล่าสุดให้อัตโนมัติ (บันทึกในเบราว์เซอร์ของคุณ)</p>
+        <h1>พอร์ตการลงทุน<br><span>ดูสัดส่วน % แยกกลุ่มสินทรัพย์</span></h1>
+        <p>ดึงข้อมูลพอร์ตจาก Google Sheets อัตโนมัติ แยกสัดส่วน % ตามกลุ่ม Crypto, US Stock, TH Stock<br>พร้อมเทียบราคาตลาดล่าสุดและคำนวณกำไร/ขาดทุนรวม</p>
       </section>
 
       <section class="portfolio-controls">
@@ -86,6 +86,15 @@
         <div class="summary-card"><small>สินทรัพย์ในพอร์ต</small><b id="sum-count">0 รายการ</b><span class="sub-metric" id="sum-live">—</span></div>
       </section>
 
+      <section class="allocation-card group-allocation-card" aria-label="สัดส่วนสินทรัพย์แยกตามกลุ่ม">
+        <div class="allocation-header">
+          <h2>สัดส่วนตามกลุ่มสินทรัพย์ (Crypto · US Stock · TH Stock)</h2>
+          <small>คลิกที่กลุ่มเพื่อกรองดูรายการในตาราง</small>
+        </div>
+        <div id="group-allocation-bar" class="allocation-bar" role="img" aria-label="แถบแสดงสัดส่วนแยกกลุ่มสินทรัพย์"></div>
+        <div id="group-allocation-grid" class="group-allocation-grid"></div>
+      </section>
+
       <section class="allocation-card" aria-label="สัดส่วนสินทรัพย์ในพอร์ต">
         <div class="allocation-header">
           <h2>สัดส่วนแต่ละสินทรัพย์ (%)</h2>
@@ -96,13 +105,16 @@
       </section>
 
       <section class="portfolio-table-card">
-        <h2>รายการในพอร์ต</h2>
+        <div class="table-card-header">
+          <h2>รายการในพอร์ต</h2>
+          <div id="group-filter-pills" class="group-filter-pills" role="group" aria-label="กรองตามกลุ่มสินทรัพย์"></div>
+        </div>
         <div class="table-scroll">
           <table>
             <thead>
               <tr>
                 <th>สินทรัพย์</th>
-                <th>ตลาด</th>
+                <th>กลุ่ม</th>
                 <th class="align-right">จำนวน</th>
                 <th class="align-right">ต้นทุน/หน่วย</th>
                 <th class="align-right">ต้นทุนรวม</th>
@@ -128,6 +140,6 @@
     <a class="mobile-tab active" href="portfolio.html" aria-current="page"><span>◔</span><small>พอร์ต</small></a>
     <a class="mobile-tab" href="average-cost.html"><span>∑</span><small>CostPilot</small></a>
   </nav>
-  <script src="portfolio.js?v=portfolio-v5"></script>
+  <script src="portfolio.js?v=portfolio-v6"></script>
 </body>
 </html>

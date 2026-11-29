@@ -32,6 +32,20 @@ const nvda = result.items.find((i) => i.symbol === 'NVDA');
 assert.ok(Math.abs(nvda.allocationPct - (42000 / 110000) * 100) < 1e-6);
 assert.strictEqual(nvda.pnlPct, 20);
 
+// 1b. Asset group breakdown (Crypto, US Stock, TH Stock)
+assert.strictEqual(result.groups.length, 3, 'Should show Crypto, US Stock, TH Stock (no Other when empty)');
+const gUs = result.groups.find((g) => g.key === 'US');
+const gCrypto = result.groups.find((g) => g.key === 'Crypto');
+const gThai = result.groups.find((g) => g.key === 'Thai');
+assert.strictEqual(gUs.label, 'US Stock');
+assert.strictEqual(gCrypto.label, 'Crypto');
+assert.strictEqual(gThai.label, 'TH Stock');
+assert.ok(Math.abs(gUs.allocationPct - (42000 / 110000) * 100) < 1e-6);
+assert.ok(Math.abs(gCrypto.allocationPct - (35000 / 110000) * 100) < 1e-6);
+assert.ok(Math.abs(gThai.allocationPct - (33000 / 110000) * 100) < 1e-6);
+const groupPctSum = result.groups.reduce((s, g) => s + g.allocationPct, 0);
+assert.ok(Math.abs(groupPctSum - 100) < 1e-6, 'Group allocations must sum to 100%');
+
 // 2. Weight by cost mode
 const costMode = calculatePortfolio(
   [
@@ -86,5 +100,10 @@ const sheetCalc = calculatePortfolio(imported.holdings, {
   usdThbRate: imported.inferredUsdThbRate,
 });
 assert.strictEqual(sheetCalc.liveCount, 4);
+assert.strictEqual(sheetCalc.groups.length, 4, 'Includes Other / Fund when THFund exists');
+assert.strictEqual(sheetCalc.groups.find((g) => g.key === 'Crypto').count, 2);
+assert.strictEqual(sheetCalc.groups.find((g) => g.key === 'US').count, 1);
+assert.strictEqual(sheetCalc.groups.find((g) => g.key === 'Thai').count, 0);
+assert.strictEqual(sheetCalc.groups.find((g) => g.key === 'Other').count, 1);
 
-console.log('Portfolio: multi-currency allocation, live P&L fallback, Google Sheets CSV and validation passed');
+console.log('Portfolio: multi-currency allocation, group breakdown, live P&L fallback, Google Sheets CSV and validation passed');

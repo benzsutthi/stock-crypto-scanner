@@ -243,6 +243,117 @@
   flex-shrink: 0;
 }
 
+.group-allocation-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.group-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, transform 0.16s ease, background 0.16s ease;
+}
+
+.group-card:hover {
+  border-color: var(--lime);
+  transform: translateY(-1px);
+}
+
+.group-card.active {
+  border-color: var(--lime);
+  background: rgba(168, 240, 95, 0.08);
+  box-shadow: 0 0 0 1px rgba(168, 240, 95, 0.25);
+}
+
+.group-card-top,
+.group-card-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.group-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.group-count {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.group-pct {
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.1;
+  font-family: Manrope, 'IBM Plex Sans Thai', sans-serif;
+}
+
+.group-val {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.group-pnl {
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.table-card-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.table-card-header h2 {
+  margin: 0 !important;
+}
+
+.group-filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.group-pill {
+  padding: 5px 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.group-pill:hover {
+  color: var(--text);
+  border-color: var(--lime);
+}
+
+.group-pill.active {
+  background: var(--lime);
+  border-color: var(--lime);
+  color: #0b1018;
+}
+
 .portfolio-grid {
   display: grid;
   grid-template-columns: 340px minmax(0, 1fr);

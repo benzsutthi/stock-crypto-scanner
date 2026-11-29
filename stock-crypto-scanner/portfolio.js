@@ -3,6 +3,13 @@ const PORTFOLIO_COLORS = [
   '#f472b6', '#38bdf8', '#fb7185', '#facc15', '#a78bfa'
 ];
 
+const GROUP_META = {
+  Crypto: { key: 'Crypto', label: 'Crypto', color: '#f59e0b' },
+  US: { key: 'US', label: 'US Stock', color: '#60a5fa' },
+  Thai: { key: 'Thai', label: 'TH Stock', color: '#a8f05f' },
+  Other: { key: 'Other', label: 'Other / Fund', color: '#c084fc' },
+};
+
 function toBaseCurrency(amount, currency, baseCurrency, usdThbRate) {
   const rate = Number.isFinite(usdThbRate) && usdThbRate > 0 ? usdThbRate : 34.5;
   const normalized = currency === 'USDT' ? 'USD' : currency;
@@ -85,11 +92,40 @@ function calculatePortfolio(holdings, options = {}) {
     return { ...item, allocationPct };
   }).sort((a, b) => b.allocationPct - a.allocationPct);
 
+  const groupBuckets = {
+    Crypto: { ...GROUP_META.Crypto, count: 0, costBase: 0, valueBase: 0, pnlBase: 0, allocationPct: 0, liveCount: 0 },
+    US: { ...GROUP_META.US, count: 0, costBase: 0, valueBase: 0, pnlBase: 0, allocationPct: 0, liveCount: 0 },
+    Thai: { ...GROUP_META.Thai, count: 0, costBase: 0, valueBase: 0, pnlBase: 0, allocationPct: 0, liveCount: 0 },
+    Other: { ...GROUP_META.Other, count: 0, costBase: 0, valueBase: 0, pnlBase: 0, allocationPct: 0, liveCount: 0 },
+  };
+
+  for (const item of enriched) {
+    const bucket = groupBuckets[item.market] || groupBuckets.Other;
+    bucket.count += 1;
+    bucket.costBase += item.costBase;
+    bucket.valueBase += item.valueBase;
+    bucket.pnlBase += item.pnlBase;
+    bucket.allocationPct += item.allocationPct;
+    if (item.hasLivePrice) bucket.liveCount += 1;
+  }
+
+  const groups = ['Crypto', 'US', 'Thai', 'Other']
+    .map((k) => {
+      const g = groupBuckets[k];
+      return {
+        ...g,
+        pnlPct: g.costBase > 0 && g.liveCount > 0 ? (g.pnlBase / g.costBase) * 100 : null,
+      };
+    })
+    .filter((g) => g.key !== 'Other' || g.count > 0)
+    .sort((a, b) => b.allocationPct - a.allocationPct);
+
   return {
     baseCurrency,
     usdThbRate,
     weightBy,
     items: enriched,
+    groups,
     totalCostBase,
     totalValueBase,
     totalPnlBase,
@@ -257,8 +293,7 @@ if (typeof document !== 'undefined') {
   let settings = loadJson(SETTINGS_KEY, { baseCurrency: 'THB', usdThbRate: 34.5, weightBy: 'value', privacyMode: false });
   let sheetConfig = loadJson(SHEET_AUTO_KEY, { enabled: true, intervalMs: 300000 });
   let priceMap = {};
-  let catalog = [];
-  let editingId = null;
+  let activeGroupFilter = 'ALL';
 
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmtMoney = (n, currency = 'THB') => {
@@ -302,7 +337,67 @@ if (typeof document !== 'undefined') {
     document.querySelector('#sum-count').textContent = `${result.items.length} รายการ`;
     document.querySelector('#sum-live').textContent = result.items.length
       ? `มีราคาตลาดล่าสุด ${result.liveCount}/${result.items.length} รายการ`
-      : 'กรอกต้นทุนและจำนวนเพื่อเริ่มต้น';
+      : 'ซิงก์ข้อมูลจาก Google Sheets เพื่อเริ่มต้น';
+
+    const groupBar = document.querySelector('#group-allocation-bar');
+    const groupGrid = document.querySelector('#group-allocation-grid');
+    if (groupBar && groupGrid) {
+      if (result.items.length) {
+        groupBar.innerHTML = result.groups
+          .filter((g) => g.allocationPct > 0)
+          .map((g) => `<div class="allocation-segment" style="width:${g.allocationPct.toFixed(2)}%;background:${g.color}" title="${esc(g.label)}: ${g.allocationPct.toFixed(2)}%"></div>`)
+          .join('');
+        groupGrid.innerHTML = result.groups.map((g) => {
+          const isActive = activeGroupFilter === g.key;
+          const pnlHtml = g.pnlPct !== null
+            ? `<span class="group-pnl ${g.pnlBase >= 0 ? 'pnl-up' : 'pnl-down'}">${g.pnlPct >= 0 ? '+' : ''}${g.pnlPct.toFixed(2)}%</span>`
+            : '<span class="group-pnl signal-empty">—</span>';
+          return `<button type="button" class="group-card${isActive ? ' active' : ''}" data-group="${esc(g.key)}" aria-pressed="${isActive}">
+            <div class="group-card-top">
+              <span class="group-name"><i class="legend-dot" style="background:${g.color}"></i>${esc(g.label)}</span>
+              <span class="group-count">${g.count} รายการ</span>
+            </div>
+            <div class="group-pct">${g.allocationPct.toFixed(2)}%</div>
+            <div class="pct-bar-track"><div class="pct-bar-fill" style="width:${Math.min(100, g.allocationPct).toFixed(2)}%;background:${g.color}"></div></div>
+            <div class="group-card-bottom">
+              <span class="group-val">${fmtMoney(g.valueBase, base)}</span>
+              ${pnlHtml}
+            </div>
+          </button>`;
+        }).join('');
+        groupGrid.querySelectorAll('.group-card').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const key = btn.getAttribute('data-group');
+            activeGroupFilter = activeGroupFilter === key ? 'ALL' : key;
+            renderPortfolio();
+          });
+        });
+      } else {
+        groupBar.innerHTML = '';
+        groupGrid.innerHTML = '<small class="sub-metric">ซิงก์ข้อมูลจาก Google Sheets เพื่อแสดงสัดส่วน % แยกกลุ่ม Crypto, US Stock, TH Stock</small>';
+      }
+    }
+
+    const filterPills = document.querySelector('#group-filter-pills');
+    if (filterPills) {
+      if (result.items.length) {
+        const pills = [
+          { key: 'ALL', label: `ทั้งหมด (${result.items.length})` },
+          ...result.groups.map((g) => ({ key: g.key, label: `${g.label} ${g.allocationPct.toFixed(1)}%` })),
+        ];
+        filterPills.innerHTML = pills.map((p) =>
+          `<button type="button" class="group-pill${activeGroupFilter === p.key ? ' active' : ''}" data-group="${esc(p.key)}">${esc(p.label)}</button>`
+        ).join('');
+        filterPills.querySelectorAll('.group-pill').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            activeGroupFilter = btn.getAttribute('data-group');
+            renderPortfolio();
+          });
+        });
+      } else {
+        filterPills.innerHTML = '';
+      }
+    }
 
     const bar = document.querySelector('#allocation-bar');
     const legend = document.querySelector('#allocation-legend');
@@ -315,7 +410,7 @@ if (typeof document !== 'undefined') {
       ).join('');
     } else {
       bar.innerHTML = '';
-      legend.innerHTML = '<small class="sub-metric">เพิ่มสินทรัพย์อย่างน้อย 1 รายการเพื่อแสดงกราฟสัดส่วน %</small>';
+      legend.innerHTML = '<small class="sub-metric">ซิงก์สินทรัพย์จาก Google Sheets เพื่อแสดงกราฟสัดส่วน %</small>';
     }
 
     const tbody = document.querySelector('#portfolio-rows');
@@ -324,8 +419,17 @@ if (typeof document !== 'undefined') {
       return;
     }
 
-    tbody.innerHTML = result.items.map((item) => {
-      const marketLabel = item.market === 'Thai' ? 'SET' : item.market === 'US' ? 'US' : item.market === 'Crypto' ? 'CRYPTO' : 'OTHER';
+    const visibleItems = activeGroupFilter === 'ALL'
+      ? result.items
+      : result.items.filter((item) => (GROUP_META[item.market] ? item.market : 'Other') === activeGroupFilter);
+
+    if (!visibleItems.length) {
+      tbody.innerHTML = '<tr><td colspan="9" class="loading-row">ไม่มีรายการในกลุ่มสินทรัพย์นี้</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = visibleItems.map((item) => {
+      const marketLabel = item.market === 'Thai' ? 'TH Stock' : item.market === 'US' ? 'US Stock' : item.market === 'Crypto' ? 'Crypto' : 'Other';
       const pnlText = item.hasLivePrice
         ? `<span class="${item.pnl >= 0 ? 'pnl-up' : 'pnl-down'}">${item.pnl >= 0 ? '+' : ''}${fmtMoney(item.pnl, item.currency)}<br><small>${item.pnlPct >= 0 ? '+' : ''}${item.pnlPct.toFixed(2)}%</small></span>`
         : '<span class="signal-empty">—</span>';
@@ -352,7 +456,6 @@ if (typeof document !== 'undefined') {
         fetch(`data/crypto.json?updated=${Date.now()}`, { cache: 'no-store' }),
       ]);
       const nextMap = {};
-      const nextCatalog = [];
       for (const res of [stocksRes, cryptoRes]) {
         if (res.status === 'fulfilled' && res.value.ok) {
           const snap = await res.value.json();
@@ -363,18 +466,10 @@ if (typeof document !== 'undefined') {
               nextMap[key] = { price: a.price, name: a.name, currency: cur };
               if (!nextMap[a.symbol]) nextMap[a.symbol] = nextMap[key];
             }
-            nextCatalog.push({ symbol: a.symbol, name: a.name, market: a.market, currency: cur });
           }
         }
       }
       priceMap = nextMap;
-      catalog = nextCatalog;
-      const datalist = document.querySelector('#asset-suggestions');
-      if (datalist && catalog.length) {
-        datalist.innerHTML = catalog.slice(0, 400).map((a) =>
-          `<option value="${esc(a.symbol)}">${esc(a.name)} (${esc(a.market)})</option>`
-        ).join('');
-      }
       if (status) status.textContent = `ซิงก์ราคาตลาดแล้ว (${Object.keys(nextMap).length} รายการ)`;
     } catch {
       if (status) status.textContent = 'โหมดออฟไลน์ · ใช้ต้นทุนคำนวณสัดส่วน';
