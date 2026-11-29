@@ -322,15 +322,65 @@ def send_once(state_path: Path, token: str, flex_msg: dict, report_date: str):
     return True
 
 
+def check_or_wait_schedule_time(
+    now: datetime | None = None,
+    target_hour: int = 8,
+    target_minute: int = 0,
+    min_hour: int = 6,
+    min_minute: int = 0,
+    max_hour: int = 10,
+    max_minute: int = 30,
+    sleep_fn=time.sleep,
+) -> bool:
+    """Check timing for scheduled GitHub Actions runs.
+
+    Returns True if execution should proceed, False if skipped.
+    If waking up before target_hour:target_minute (between min_hour:min_minute and target),
+    sleeps until target time so data is fetched and sent exactly at 08:00 Bangkok.
+    If waking up outside the allowable window (e.g. night or late afternoon), skips.
+    """
+    current_utc = now or datetime.now(timezone.utc)
+    local = current_utc.astimezone(BANGKOK)
+
+    start_window = local.replace(hour=min_hour, minute=min_minute, second=0, microsecond=0)
+    target_time = local.replace(hour=target_hour, minute=target_minute, second=0, microsecond=0)
+    end_window = local.replace(hour=max_hour, minute=max_minute, second=0, microsecond=0)
+
+    if local < start_window or local > end_window:
+        print(f"Scheduled run at {local.strftime('%H:%M:%S')} Bangkok is outside morning window ({min_hour:02d}:{min_minute:02d}-{max_hour:02d}:{max_minute:02d}); skipped.")
+        return False
+
+    if local < target_time:
+        wait_seconds = (target_time - local).total_seconds()
+        print(f"Scheduled run woke early at {local.strftime('%H:%M:%S')} Bangkok. Waiting {int(wait_seconds)}s until {target_time.strftime('%H:%M:%S')} Bangkok...")
+        sleep_fn(max(0.0, wait_seconds))
+        print(f"Reached {target_time.strftime('%H:%M:%S')} Bangkok. Proceeding with fresh portfolio fetch.")
+
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--dry-run', action='store_true')
     parser.add_argument('--state', type=Path, default=Path('.daily-portfolio-state/state.json'))
+    parser.add_argument('--schedule-guard', action='store_true', help='Enforce 08:00 Bangkok morning wait/window')
     args = parser.parse_args()
+
+    dry = args.dry_run or os.getenv('DRY_RUN', 'false').lower() == 'true'
+    is_scheduled = (
+        not dry and (
+            args.schedule_guard or
+            os.getenv('SCHEDULE_GUARD', 'false').lower() == 'true' or
+            os.getenv('GITHUB_EVENT_NAME', '') == 'schedule'
+        )
+    )
+
+    if is_scheduled:
+        if not check_or_wait_schedule_time():
+            return
 
     now = datetime.now(timezone.utc)
     report_date = now.astimezone(BANGKOK).date().isoformat()
-    dry = args.dry_run or os.getenv('DRY_RUN', 'false').lower() == 'true'
 
     sheet_url = os.getenv('PORTFOLIO_SHEET_URL') or DEFAULT_SHEET_URL
     csv_url = parse_sheet_csv_url(sheet_url)

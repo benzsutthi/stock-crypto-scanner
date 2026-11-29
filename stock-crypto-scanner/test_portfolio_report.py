@@ -4,7 +4,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from portfolio_report import build_portfolio_flex, parse_portfolio_csv, parse_sheet_csv_url, send_once
+from portfolio_report import (
+    build_portfolio_flex,
+    check_or_wait_schedule_time,
+    parse_portfolio_csv,
+    parse_sheet_csv_url,
+    send_once,
+)
 
 
 class PortfolioReportTest(unittest.TestCase):
@@ -39,6 +45,34 @@ class PortfolioReportTest(unittest.TestCase):
                 self.assertTrue(send_once(state, 'tok', flex, '2026-11-24'))
                 self.assertFalse(send_once(state, 'tok', flex, '2026-11-24'))
                 self.assertEqual(m.call_count, 1)
+
+    def test_check_or_wait_schedule_time_early_night_skipped(self):
+        # 00:25 Bangkok (17:25 UTC previous day) - before morning window
+        dt_night = datetime(2026, 11, 28, 17, 25, tzinfo=timezone.utc)
+        self.assertFalse(check_or_wait_schedule_time(now=dt_night))
+
+    def test_check_or_wait_schedule_time_afternoon_skipped(self):
+        # 15:30 Bangkok (08:30 UTC) - outside morning window
+        dt_afternoon = datetime(2026, 11, 29, 8, 30, tzinfo=timezone.utc)
+        self.assertFalse(check_or_wait_schedule_time(now=dt_afternoon))
+
+    def test_check_or_wait_schedule_time_wakes_early_and_sleeps(self):
+        # 07:35 Bangkok (00:35 UTC)
+        dt_early = datetime(2026, 11, 29, 0, 35, tzinfo=timezone.utc)
+        mock_sleep = MagicMock()
+        res = check_or_wait_schedule_time(now=dt_early, sleep_fn=mock_sleep)
+        self.assertTrue(res)
+        self.assertEqual(mock_sleep.call_count, 1)
+        # 07:35 to 08:00 is 25 minutes = 1500 seconds
+        self.assertAlmostEqual(mock_sleep.call_args[0][0], 1500.0, delta=1.0)
+
+    def test_check_or_wait_schedule_time_on_or_after_target(self):
+        # 08:05 Bangkok (01:05 UTC)
+        dt_target = datetime(2026, 11, 29, 1, 5, tzinfo=timezone.utc)
+        mock_sleep = MagicMock()
+        res = check_or_wait_schedule_time(now=dt_target, sleep_fn=mock_sleep)
+        self.assertTrue(res)
+        self.assertEqual(mock_sleep.call_count, 0)
 
 
 if __name__ == '__main__':

@@ -2,9 +2,14 @@ name: Daily portfolio LINE Flex report at 08 Bangkok
 
 on:
   schedule:
-    - cron: '53 0 * * *'
-    - cron: '8 1 * * *'
-    - cron: '23 1 * * *'
+    # คำนวนย้อนกลับจากเป้าหมาย 08:00 น. เวลาไทย (01:00 UTC)
+    # สถิติคิว GitHub Actions มี delay เฉลี่ย ~7.5 - 8.5 ชม.
+    # ตั้งรันล่วงหน้าช่วง 23:25 - 00:40 น. เวลาไทย (16:25 - 17:40 UTC วันก่อนหน้า)
+    # หากรันถึงก่อน 08:00 น. ระบบจะนับถอยหลังรอจนถึง 08:00:00 พอดี แล้วดึงข้อมูลสดส่ง LINE
+    - cron: '25 16 * * *'
+    - cron: '50 16 * * *'
+    - cron: '15 17 * * *'
+    - cron: '40 17 * * *'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -22,7 +27,7 @@ concurrency:
 jobs:
   portfolio-digest:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v6
@@ -45,6 +50,7 @@ jobs:
         env:
           LINE_CHANNEL_ACCESS_TOKEN: ${{ secrets.LINE_CHANNEL_ACCESS_TOKEN }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
+          SCHEDULE_GUARD: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
         run: python stock-crypto-scanner/portfolio_report.py
       - uses: actions/cache/save@v4
         if: always() && (github.event_name != 'workflow_dispatch' || !inputs.dry_run)
