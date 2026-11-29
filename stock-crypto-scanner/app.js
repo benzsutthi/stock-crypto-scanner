@@ -16,6 +16,16 @@ const money = (n, currency='USD') => new Intl.NumberFormat('en-US',{style:'curre
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function makeStock(items, market) { return items.map(([symbol,name,sector])=>({symbol,name,sector,market,price:null,change:null,trend:'รอข้อมูล',signal:'รายการติดตาม'})); }
 let stocks=[...makeStock(thaiStocks,'Thai'),...makeStock(usStocks,'US')];
+function scoreCellHtml(asset) {
+  const score = Number.isFinite(asset.score) ? Math.round(asset.score) : 0;
+  const tier = score >= 60 ? 'high' : score >= 40 ? 'strong' : score >= 20 ? 'mid' : score > 0 ? 'low' : 'zero';
+  const label = score >= 60 ? 'เด่นมาก' : score >= 40 ? 'น่าจับตา' : score >= 20 ? 'ปานกลาง' : score > 0 ? 'เริ่มต้น' : '—';
+  const pct = Math.min(100, Math.max(0, score));
+  const earlyTag = asset.earlyCycle && Number.isFinite(asset.earlyScore) && asset.earlyScore > 0
+    ? `<span class="score-early" title="คะแนน Early-Cycle">Early ${Math.round(asset.earlyScore)}</span>`
+    : '';
+  return `<td class="align-right score-cell"><div class="score-box score-${tier}" title="คะแนนสัญญาณ ${score} คะแนน (${label})"><div class="score-head"><b class="score-val">${score}</b><span class="score-unit">pts</span></div><div class="score-meter"><div class="score-meter-fill" style="width:${pct}%"></div></div><span class="score-tier">${label}</span>${earlyTag}</div></td>`;
+}
 function row(asset) {
   const crypto=asset.market==='Crypto', type=asset.market.toLowerCase(), symbol=asset.symbol;
   const logo=crypto?(symbol.slice(0,1)):asset.market==='Thai'?'฿':symbol.slice(0,1);
@@ -39,7 +49,7 @@ function row(asset) {
   const rs=n=>Number.isFinite(n)?`${n>=0?'+':''}${n.toFixed(2)} pp`:'—';
   const turnover=Number.isFinite(asset.avgTurnover20)&&asset.liquidityCurrency?`${asset.liquidityBasis?.startsWith('estimated')?'≈':''}${new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2}).format(asset.avgTurnover20)} ${esc(asset.liquidityCurrency)}`:'—';
   const quality=`<small class="signal-empty metric-detail" title="${esc(asset.rsSource||'ข้อมูล benchmark ไม่ครบ')}">RS20 ${rs(asset.relativeStrength20)} · RS60 ${rs(asset.relativeStrength60)} vs ${esc(asset.rsBenchmark||'—')}</small><small class="signal-empty metric-detail" title="${esc(asset.liquidityBasis||'')}">มูลค่าเฉลี่ย20D ${turnover} · ปิดในแท่ง ${Number.isFinite(asset.closeLocation)?(asset.closeLocation*100).toFixed(0)+'%':'—'}</small>`;
-  return `<tr><td><div class="asset-cell"><button class="watch-star" data-watch="${esc(assetKey(asset))}" aria-label="ติดตาม ${esc(symbol)}" aria-pressed="${watchlist.has(assetKey(asset))}">${watchlist.has(assetKey(asset))?'★':'☆'}</button><span class="coin-logo ${type}">${esc(logo)}</span><button type="button" class="asset-detail-btn" data-detail="${esc(assetKey(asset))}"><span class="asset-name">${esc(asset.name)}</span><span class="asset-symbol">${esc(symbol)}${asset.sector?` · ${esc(asset.sector)}`:''}</span>${metadata}</button></div></td><td><span class="market-badge ${type}">${badge}</span></td><td class="align-right price">${price}<small class="signal-empty metric-detail">${asset.quoteType==='15m'?'แท่ง 15m · ':crypto?'ราคาอ้างอิง · ':'ปิดรายวัน · '}${esc(quoteLabel)}</small></td><td class="align-right ${asset.change===null?'':isUp?'change-up':'change-down'}">${changeText}</td><td class="align-right ${rsiClass}">${rsiText}</td><td class="signals-cell">${badges}${asset.score?`<span class="score-pill">${asset.score} pts</span>`:''}<small class="signal-empty metric-detail">Volume ${Number.isFinite(asset.volumeRatio)?asset.volumeRatio.toFixed(2)+'×':'—'} · ระยะจาก High20 ${Number.isFinite(asset.breakoutDistance)?asset.breakoutDistance.toFixed(2)+'%':'—'} (แท่งปิด)</small>${quality}</td></tr>`;
+  return `<tr><td><div class="asset-cell"><button class="watch-star" data-watch="${esc(assetKey(asset))}" aria-label="ติดตาม ${esc(symbol)}" aria-pressed="${watchlist.has(assetKey(asset))}">${watchlist.has(assetKey(asset))?'★':'☆'}</button><span class="coin-logo ${type}">${esc(logo)}</span><button type="button" class="asset-detail-btn" data-detail="${esc(assetKey(asset))}"><span class="asset-name">${esc(asset.name)}</span><span class="asset-symbol">${esc(symbol)}${asset.sector?` · ${esc(asset.sector)}`:''}</span>${metadata}</button></div></td><td><span class="market-badge ${type}">${badge}</span></td>${scoreCellHtml(asset)}<td class="align-right price">${price}<small class="signal-empty metric-detail">${asset.quoteType==='15m'?'แท่ง 15m · ':crypto?'ราคาอ้างอิง · ':'ปิดรายวัน · '}${esc(quoteLabel)}</small></td><td class="align-right ${asset.change===null?'':isUp?'change-up':'change-down'}">${changeText}</td><td class="align-right ${rsiClass}">${rsiText}</td><td class="signals-cell">${badges}<small class="signal-empty metric-detail">Volume ${Number.isFinite(asset.volumeRatio)?asset.volumeRatio.toFixed(2)+'×':'—'} · ระยะจาก High20 ${Number.isFinite(asset.breakoutDistance)?asset.breakoutDistance.toFixed(2)+'%':'—'} (แท่งปิด)</small>${quality}</td></tr>`;
 }
 function qualityFresh(a, now=new Date()){
   if(a.historyUnavailable||a.historyStale||a.updateError||!a.priceDate||!a.snapshotAt)return false;
@@ -88,7 +98,7 @@ function render(){
    filtered.sort((a,b)=>(earlyMode?(b.earlyScore||0)-(a.earlyScore||0):0)||(b.score||0)-(a.score||0)||(b.change??-Infinity)-(a.change??-Infinity));
   const pages=Math.max(1,Math.ceil(filtered.length/pageSize));page=Math.min(page,pages);
   const visible=filtered.slice((page-1)*pageSize,page*pageSize);
-  document.querySelector('#asset-rows').innerHTML=visible.length?visible.map(row).join(''):'<tr><td colspan="6" class="loading-row">ไม่พบสินทรัพย์ที่ค้นหา</td></tr>';
+  document.querySelector('#asset-rows').innerHTML=visible.length?visible.map(row).join(''):'<tr><td colspan="7" class="loading-row">ไม่พบสินทรัพย์ที่ค้นหา</td></tr>';
   document.querySelector('#asset-count').textContent=all.length.toLocaleString('en-US');
   const usTabCount=document.querySelector('#us-tab-count');if(usTabCount)usTabCount.textContent=stocks.filter(a=>a.market==='US').length;
   const allTabCount=document.querySelector('.tab[data-market="All"] span');if(allTabCount)allTabCount.textContent=all.length;
