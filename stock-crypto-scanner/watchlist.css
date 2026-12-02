@@ -715,4 +715,110 @@
   .wl-detail-header h2 {
     font-size: 20px;
   }
+  .wl-tv-container {
+    height: 320px;
+  }
 }
+
+.wl-item-mid {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 4px 0 6px;
+}
+
+.wl-item-mid .wl-item-name {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+}
+
+.wl-spark {
+  width: 72px;
+  height: 22px;
+  flex-shrink: 0;
+}
+
+.wl-spark.up polyline {
+  stroke: var(--green);
+}
+
+.wl-spark.down polyline {
+  stroke: var(--red);
+}
+
+.wl-chart-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.wl-chart-tabs {
+  display: inline-flex;
+  gap: 6px;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+
+.wl-chart-tab {
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.wl-chart-tab.active {
+  background: var(--lime);
+  color: #0b1018;
+}
+
+.wl-tf-pills {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.wl-tf-pill {
+  padding: 5px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--muted);
+  font: 600 11px Manrope, sans-serif;
+  cursor: pointer;
+}
+
+.wl-tf-pill:hover {
+  color: var(--text);
+  border-color: var(--lime);
+}
+
+.wl-tf-pill.active {
+  border-color: var(--lime);
+  background: rgba(168, 240, 95, 0.14);
+  color: var(--lime);
+}
+
+.wl-tv-wrap {
+  width: 100%;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: #0b1018;
+}
+
+.wl-tv-container {
+  width: 100%;
+  height: 430px;
+}
+

@@ -3,6 +3,8 @@ const {
   getAssetKey,
   getScoreTier,
   getExternalLinks,
+  getTradingViewSymbol,
+  buildSparklinePath,
   buildTrendSummary,
   buildSvgChartModel,
   searchCatalog,
@@ -16,7 +18,7 @@ assert.equal(getScoreTier(25).tier, 'mid');
 assert.equal(getScoreTier(10).tier, 'low');
 assert.equal(getScoreTier(0).tier, 'zero');
 
-// 2. External research links per market
+// 2. External research links & TradingView symbol mapping
 const thLinks = getExternalLinks({ market: 'Thai', symbol: 'PTT', currency: 'THB' });
 assert.ok(thLinks.some((l) => l.url.includes('SET%3APTT')));
 assert.ok(thLinks.some((l) => l.url.includes('PTT.BK')));
@@ -27,10 +29,19 @@ const cryptoLinks = getExternalLinks({ market: 'Crypto', symbol: 'BTC', id: 'bit
 assert.ok(cryptoLinks.some((l) => l.url.includes('BINANCE%3ABTCUSDT')));
 assert.ok(cryptoLinks.some((l) => l.url.includes('coingecko.com/en/coins/bitcoin')));
 
-// 3. Trend summary
+assert.equal(getTradingViewSymbol({ market: 'Thai', symbol: 'ptt' }), 'SET:PTT');
+assert.equal(getTradingViewSymbol({ market: 'US', symbol: 'nvda' }), 'NVDA');
+assert.equal(getTradingViewSymbol({ market: 'Crypto', symbol: 'btc' }), 'BINANCE:BTCUSDT');
+assert.equal(getTradingViewSymbol({ market: 'Crypto', symbol: 'USDT' }), 'CRYPTO:USDTUSD');
+
+// 3. Trend summary & sparkline
 assert.equal(buildTrendSummary({ price: 110, ema20: 105, ema50: 100 }).tone, 'up');
 assert.equal(buildTrendSummary({ price: 90, ema20: 100, ema50: 105 }).tone, 'down');
 assert.equal(buildTrendSummary({ price: 102, ema20: 105, ema50: 100 }).tone, 'mid');
+
+const spark = buildSparklinePath([{ close: 10 }, { close: 12 }, { close: 15 }]);
+assert.ok(spark && spark.up === true && spark.points.split(' ').length === 3);
+assert.equal(buildSparklinePath([{ close: 10 }]), null);
 
 // 4. SVG price chart model
 const chart = buildSvgChartModel(
@@ -62,4 +73,4 @@ assert.equal(found[0].symbol, 'NVDA');
 const foundPrefix = searchCatalog(catalog, 'nv');
 assert.equal(foundPrefix[0].symbol, 'NVAX');
 
-console.log('Watchlist: tiers, external links, trend summary, SVG chart model and catalog search passed');
+console.log('Watchlist: tiers, external links, TradingView symbol, sparkline, trend summary, SVG chart model and catalog search passed');

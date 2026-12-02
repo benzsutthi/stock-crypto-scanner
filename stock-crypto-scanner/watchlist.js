@@ -134,11 +134,46 @@ function searchCatalog(allAssets, query, limit = 12) {
     .slice(0, limit);
 }
 
+function getTradingViewSymbol(asset) {
+  const sym = String(asset?.symbol || '').trim().toUpperCase();
+  const market = asset?.market || 'Other';
+  if (!sym) return '';
+  if (market === 'Thai') return `SET:${sym}`;
+  if (market === 'US') return sym;
+  if (market === 'Crypto') {
+    if (sym === 'USDT' || sym === 'USDC') return `CRYPTO:${sym}USD`;
+    return `BINANCE:${sym}USDT`;
+  }
+  return sym;
+}
+
+function buildSparklinePath(returnHistory, width = 84, height = 24) {
+  const pts = (returnHistory || [])
+    .slice(-30)
+    .map((p) => Number(p?.close))
+    .filter((n) => Number.isFinite(n) && n > 0);
+  if (pts.length < 2) return null;
+  const min = Math.min(...pts);
+  const max = Math.max(...pts);
+  const span = max - min || max * 0.02 || 1;
+  const coords = pts.map((v, idx) => {
+    const x = (idx / (pts.length - 1)) * width;
+    const y = 2 + ((max - v) / span) * (height - 4);
+    return `${x.toFixed(1)},${y.toFixed(1)}`;
+  });
+  return {
+    points: coords.join(' '),
+    up: pts[pts.length - 1] >= pts[0],
+  };
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     getAssetKey,
     getScoreTier,
     getExternalLinks,
+    getTradingViewSymbol,
+    buildSparklinePath,
     buildTrendSummary,
     buildSvgChartModel,
     searchCatalog,
@@ -158,6 +193,24 @@ if (typeof document !== 'undefined') {
   let selectedKey = null;
   let marketFilter = 'All';
   let sortMode = 'score';
+  let chartMode = 'tv';
+  let tvInterval = 'D';
+  let tvScriptPromise = null;
+
+  function loadTradingViewScript() {
+    if (typeof window === 'undefined') return Promise.reject();
+    if (window.TradingView && typeof window.TradingView.widget === 'function') return Promise.resolve();
+    if (tvScriptPromise) return tvScriptPromise;
+    tvScriptPromise = new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'https://s3.tradingview.com/tv.js';
+      script.async = true;
+      script.onload = () => resolve();
+      script.onerror = () => reject(new Error('TradingView script failed'));
+      document.head.appendChild(script);
+    });
+    return tvScriptPromise;
+  }
 
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmtMoney = (n, currency = 'USD') => {
@@ -264,6 +317,10 @@ if (typeof document !== 'undefined') {
       const t = getScoreTier(asset.score);
       const isUp = Number.isFinite(asset.change) && asset.change >= 0;
       const sigCount = (asset.signals || []).length;
+      const spark = buildSparklinePath(asset.returnHistory);
+      const sparkHtml = spark
+        ? `<svg class="wl-spark ${spark.up ? 'up' : 'down'}" viewBox="0 0 84 24" aria-hidden="true"><polyline points="${spark.points}" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+        : '';
       return `<div class="wl-item${active ? ' active' : ''}" data-select="${esc(key)}" role="button" tabindex="0">
         <div class="wl-item-top">
           <div class="wl-item-id">
@@ -275,7 +332,10 @@ if (typeof document !== 'undefined') {
             <button type="button" class="wl-remove-btn" data-toggle="${esc(key)}" aria-label="ลบ ${esc(asset.symbol)} ออกจาก Watchlist" title="ลบออกจาก Watchlist">×</button>
           </div>
         </div>
-        <div class="wl-item-name">${esc(asset.name || asset.symbol)}</div>
+        <div class="wl-item-mid">
+          <div class="wl-item-name">${esc(asset.name || asset.symbol)}</div>
+          ${sparkHtml}
+        </div>
         <div class="wl-item-bottom">
           <span class="wl-item-price">${fmtMoney(asset.price, cur)}</span>
           <span class="${Number.isFinite(asset.change) ? (isUp ? 'change-up' : 'change-down') : 'signal-empty'}">${fmtPct(asset.change)}</span>
@@ -285,14 +345,14 @@ if (typeof document !== 'undefined') {
     }).join('');
   }
 
-  function renderChartHtml(asset, cur) {
+  function renderSvgChartBody(asset, cur) {
     const model = buildSvgChartModel(asset.returnHistory, {
       ema20: asset.ema20,
       ema50: asset.ema50,
       high20: asset.high20,
     });
     if (!model) {
-      return '<div class="wl-chart-empty">ยังไม่มีข้อมูลกราฟราคาย้อนหลังสำหรับสินทรัพย์นี้</div>';
+      return '<div class="wl-chart-empty">ยังไม่มีข้อมูลกราฟปิดย้อนหลังใน Snapshot สำหรับสินทรัพย์นี้ · สามารถดูกราฟแท่งเทียนแบบเรียลไทม์ได้ในแท็บ <b>TradingView</b></div>';
     }
     const stroke = model.periodChangePct >= 0 ? '#a8f05f' : '#ff8e8e';
     const refLines = [];
@@ -330,6 +390,71 @@ if (typeof document !== 'undefined') {
         ${Number.isFinite(asset.ema50) ? '<span><i class="ref-dot ema50"></i>EMA50: <b>' + fmtMoney(asset.ema50, cur) + '</b></span>' : ''}
         ${Number.isFinite(asset.high20) ? '<span><i class="ref-dot high20"></i>High 20D: <b>' + fmtMoney(asset.high20, cur) + '</b></span>' : ''}
       </div>`;
+  }
+
+  function renderChartHtml(asset, cur) {
+    const tvSymbol = getTradingViewSymbol(asset);
+    const intervals = [
+      ['15', '15m'],
+      ['60', '1H'],
+      ['240', '4H'],
+      ['D', '1D'],
+      ['W', '1W'],
+    ];
+    const header = `
+      <div class="wl-chart-toolbar">
+        <div class="wl-chart-tabs" role="tablist" aria-label="รูปแบบกราฟ">
+          <button type="button" class="wl-chart-tab${chartMode === 'tv' ? ' active' : ''}" data-chart-mode="tv">กราฟแท่งเทียน (TradingView)</button>
+          <button type="button" class="wl-chart-tab${chartMode === 'svg' ? ' active' : ''}" data-chart-mode="svg">กราฟปิด + EMA20/50</button>
+        </div>
+        ${chartMode === 'tv' ? `<div class="wl-tf-pills" role="group" aria-label="ช่วงเวลา">${intervals.map(([val, lbl]) => `<button type="button" class="wl-tf-pill${tvInterval === val ? ' active' : ''}" data-tv-tf="${val}">${lbl}</button>`).join('')}</div>` : ''}
+      </div>`;
+
+    if (chartMode === 'svg') {
+      return `${header}${renderSvgChartBody(asset, cur)}`;
+    }
+
+    return `${header}
+      <div id="wl-tv-wrap" class="wl-tv-wrap">
+        <div id="wl-tv-container" class="wl-tv-container" data-tv-symbol="${esc(tvSymbol)}">
+          <div class="wl-chart-empty">กำลังโหลดกราฟ TradingView (${esc(tvSymbol)})...</div>
+        </div>
+      </div>`;
+  }
+
+  async function mountTradingViewChart(asset) {
+    const container = document.querySelector('#wl-tv-container');
+    if (!container || chartMode !== 'tv') return;
+    const tvSymbol = getTradingViewSymbol(asset);
+    if (!tvSymbol) return;
+    try {
+      await loadTradingViewScript();
+      const target = document.querySelector('#wl-tv-container');
+      if (!target || target.dataset.tvSymbol !== tvSymbol) return;
+      target.innerHTML = '';
+      new window.TradingView.widget({
+        autosize: true,
+        symbol: tvSymbol,
+        interval: tvInterval,
+        timezone: 'Asia/Bangkok',
+        theme: 'dark',
+        style: '1',
+        locale: 'th_TH',
+        backgroundColor: '#0b1018',
+        gridColor: 'rgba(32, 43, 54, 0.5)',
+        hide_top_toolbar: false,
+        hide_side_toolbar: true,
+        allow_symbol_change: true,
+        save_image: false,
+        studies: ['MASimple@tv-basicstudies', 'RSI@tv-basicstudies'],
+        container_id: 'wl-tv-container',
+      });
+    } catch {
+      const target = document.querySelector('#wl-tv-container');
+      if (target) {
+        target.innerHTML = `<div class="wl-chart-empty">ไม่สามารถโหลดวิดเจ็ต TradingView ได้ (อาจถูกบล็อกโดย AdBlocker) · <a href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(tvSymbol)}" target="_blank" rel="noopener noreferrer" style="color:var(--lime)">เปิดกราฟบน TradingView ↗</a></div>`;
+      }
+    }
   }
 
   function renderDetailPanel() {
@@ -489,6 +614,30 @@ if (typeof document !== 'undefined') {
       saveJson(NOTES_KEY, notesMap);
       if (noteStatus) noteStatus.textContent = 'บันทึกโน้ตแล้ว';
     });
+
+    panel.querySelectorAll('[data-chart-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.getAttribute('data-chart-mode');
+        if (mode && mode !== chartMode) {
+          chartMode = mode;
+          renderDetailPanel();
+        }
+      });
+    });
+
+    panel.querySelectorAll('[data-tv-tf]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const tf = btn.getAttribute('data-tv-tf');
+        if (tf && tf !== tvInterval) {
+          tvInterval = tf;
+          renderDetailPanel();
+        }
+      });
+    });
+
+    if (chartMode === 'tv') {
+      mountTradingViewChart(asset);
+    }
   }
 
   function renderAll() {
