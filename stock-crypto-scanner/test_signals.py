@@ -51,6 +51,51 @@ class SignalsTest(unittest.TestCase):
                     main()
             self.assertEqual(json.loads(path.read_text()), {})
 
+    def test_atr14_stop_loss_and_52w_high(self):
+        frame = pd.DataFrame({
+            'Close': [100.] * 60,
+            'High': [102.] * 60,
+            'Low': [98.] * 60,
+            'Volume': [100.] * 60,
+        })
+        frame.loc[0, 'High'] = 125.0
+        result = analyze(frame)
+        self.assertEqual(result['atr14'], 4.0)
+        self.assertEqual(result['atrPct'], 4.0)
+        self.assertEqual(result['suggestedStop'], 92.0)
+        self.assertEqual(result['high52w'], 125.0)
+        self.assertEqual(result['high52wDistance'], -20.0)
+
+    def test_long_term_ema200_weekly_rsi_and_accumulation_zones(self):
+        dates = pd.bdate_range(end='2026-10-01', periods=240)
+        # Deep value: long decline below EMA200 with deep drawdown and low RSI
+        closes_down = [200.0 - i * 0.4 for i in range(240)]
+        df_down = pd.DataFrame({
+            'Close': closes_down,
+            'High': [c + 2 for c in closes_down],
+            'Low': [c - 2 for c in closes_down],
+            'Volume': [1000.0] * 240,
+        }, index=dates)
+        res_down = analyze(df_down)
+        self.assertIsNotNone(res_down['ema200'])
+        self.assertLess(res_down['mayerMultiple'], 0.85)
+        self.assertIsNotNone(res_down['weeklyRsi'])
+        self.assertEqual(res_down['accumulationZone'], 'deep-value')
+        self.assertGreaterEqual(res_down['accumulationScore'], 75)
+
+        # Overheated: strong parabolic rally far above EMA200 at 52W high
+        closes_up = [100.0 * (1.005 ** i) for i in range(240)]
+        df_up = pd.DataFrame({
+            'Close': closes_up,
+            'High': [c * 1.01 for c in closes_up],
+            'Low': [c * 0.99 for c in closes_up],
+            'Volume': [1000.0] * 240,
+        }, index=dates)
+        res_up = analyze(df_up)
+        self.assertGreater(res_up['mayerMultiple'], 1.25)
+        self.assertEqual(res_up['accumulationZone'], 'overheated')
+        self.assertLess(res_up['accumulationScore'], 38)
+
 
 if __name__ == '__main__':
     unittest.main()

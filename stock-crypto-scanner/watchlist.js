@@ -310,6 +310,18 @@ if (typeof document !== 'undefined') {
       return;
     }
 
+    let portfolioSyms = new Set();
+    try {
+      const held = JSON.parse(localStorage.getItem('ms-portfolio-holdings') || '[]');
+      for (const h of (Array.isArray(held) ? held : [])) {
+        const s = String(h?.symbol || '').trim().toUpperCase();
+        if (!s) continue;
+        portfolioSyms.add(s);
+        if (h?.market === 'Crypto' && s.endsWith('THB') && s.length > 3) portfolioSyms.add(s.slice(0, -3));
+        if (h?.market === 'Crypto' && s.endsWith('USDT') && s.length > 4) portfolioSyms.add(s.slice(0, -4));
+      }
+    } catch {}
+
     container.innerHTML = watched.map((asset) => {
       const key = getAssetKey(asset);
       const active = key === selectedKey;
@@ -317,6 +329,7 @@ if (typeof document !== 'undefined') {
       const t = getScoreTier(asset.score);
       const isUp = Number.isFinite(asset.change) && asset.change >= 0;
       const sigCount = (asset.signals || []).length;
+      const isHeld = portfolioSyms.has(String(asset.symbol || '').toUpperCase());
       const spark = buildSparklinePath(asset.returnHistory);
       const sparkHtml = spark
         ? `<svg class="wl-spark ${spark.up ? 'up' : 'down'}" viewBox="0 0 84 24" aria-hidden="true"><polyline points="${spark.points}" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`
@@ -326,6 +339,7 @@ if (typeof document !== 'undefined') {
           <div class="wl-item-id">
             <b>${esc(asset.symbol)}</b>
             <span class="market-badge ${esc(asset.market.toLowerCase())}">${marketLabelOf(asset.market)}</span>
+            ${isHeld ? '<span class="in-portfolio-badge">ถือในพอร์ต</span>' : ''}
           </div>
           <div class="wl-item-right">
             <span class="wl-mini-score score-${t.tier}">${t.score} pts</span>
@@ -548,6 +562,12 @@ if (typeof document !== 'undefined') {
           <b>${Number.isFinite(asset.volumeRatio) ? asset.volumeRatio.toFixed(2) + '×' : '—'}</b>
           <span class="wl-metric-sub">มูลค่าเฉลี่ย ${fmtCompact(asset.avgTurnover20, asset.liquidityCurrency || cur)} ${asset.liquidityPassed ? '· ✓ ผ่านเกณฑ์' : asset.liquidityPassed === false ? '· ต่ำกว่าเกณฑ์' : ''}</span>
         </div>
+        ${Number.isFinite(asset.atr14) ? `
+        <div class="wl-metric-card">
+          <small>ATR (14) · Stop Loss แนะนำ (2×ATR)</small>
+          <b>${Number.isFinite(asset.suggestedStop) ? fmtMoney(asset.suggestedStop, cur) : '—'}</b>
+          <span class="wl-metric-sub">ATR ${fmtMoney(asset.atr14, cur)}${Number.isFinite(asset.atrPct) ? ` (${asset.atrPct.toFixed(1)}%)` : ''}${Number.isFinite(asset.high52w) ? ` · 52W High ${fmtMoney(asset.high52w, cur)} (${fmtPct(asset.high52wDistance)})` : ''}</span>
+        </div>` : ''}
       </section>
 
       <div class="wl-two-col">

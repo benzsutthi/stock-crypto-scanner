@@ -9,9 +9,9 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css?v=ui-v1">
-  <link rel="stylesheet" href="screener.css?v=ui-v1">
+  <link rel="stylesheet" href="screener.css?v=ui-v3">
   <link rel="stylesheet" href="brand.css?v=ui-v1">
-  <link rel="stylesheet" href="portfolio.css?v=ui-v1">
+  <link rel="stylesheet" href="portfolio.css?v=ui-v2">
   <link rel="icon" type="image/png" href="favicon.png">
 </head>
 <body>
@@ -96,6 +96,68 @@
         <div id="group-allocation-grid" class="group-allocation-grid"></div>
       </section>
 
+      <section class="allocation-card dca-planner-card" aria-label="Smart DCA และปรับสัดส่วนพอร์ต">
+        <div class="allocation-header">
+          <h2>🌱 Smart DCA &amp; Rebalancer (Buy-Only)</h2>
+          <small>ตั้งเป้าหมาย 2 ระดับ (กลุ่ม + รายตัว) · รองรับคอลัมน์ <code>Target %</code> ใน Google Sheets · แจ้งเตือนเมื่อหลุดเป้าเกิน ±5%</small>
+        </div>
+
+        <div id="dca-drift-alerts" class="dca-drift-alerts" hidden></div>
+
+        <div class="dca-controls-grid">
+          <div class="dca-tier1-box">
+            <div class="dca-box-head">
+              <b>เป้าสัดส่วนระดับกลุ่ม (Tier 1)</b>
+              <span id="dca-group-sum" class="dca-sum-pill">รวม 100%</span>
+            </div>
+            <div class="dca-group-inputs">
+              <label>Crypto (%) <input id="target-group-Crypto" type="number" min="0" max="100" step="1" value="30"></label>
+              <label>US Stock (%) <input id="target-group-US" type="number" min="0" max="100" step="1" value="40"></label>
+              <label>TH Stock (%) <input id="target-group-Thai" type="number" min="0" max="100" step="1" value="20"></label>
+              <label>Other / Fund (%) <input id="target-group-Other" type="number" min="0" max="100" step="1" value="10"></label>
+            </div>
+          </div>
+
+          <div class="dca-budget-box">
+            <div class="dca-box-head">
+              <b>งบลงทุนรอบนี้ (Buy-Only DCA)</b>
+              <span id="dca-budget-currency" class="dca-sum-pill">THB</span>
+            </div>
+            <div class="dca-budget-inputs">
+              <label>จำนวนเงินที่จะเติมเพิ่ม
+                <input id="dca-budget" type="number" min="0" step="100" value="10000" placeholder="เช่น 10000">
+              </label>
+              <label>รูปแบบการจัดสรร
+                <select id="dca-mode">
+                  <option value="smart">Smart DCA (ปรับพอร์ต + โซนสะสมถูก/แพง)</option>
+                  <option value="pure">Pure Rebalance (เติมตามสัดส่วนที่ขาดเท่านั้น)</option>
+                </select>
+              </label>
+            </div>
+            <small class="sub-metric">โหมด Smart DCA เพิ่มน้ำหนักให้โซนสะสมเข้มข้น (1.35×) / ทยอยสะสม (1.15×) และลดน้ำหนักโซนร้อนแรง (0.6×)</small>
+          </div>
+        </div>
+
+        <div class="table-scroll dca-table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>สินทรัพย์</th>
+                <th>โซนสะสม</th>
+                <th class="align-right">ปัจจุบัน %</th>
+                <th class="align-right">เป้า % (แก้ได้)</th>
+                <th class="align-right">ส่วนต่าง (Drift)</th>
+                <th class="align-right">ยอดแนะนำซื้อ</th>
+                <th class="align-right">จำลองต้นทุน</th>
+              </tr>
+            </thead>
+            <tbody id="dca-plan-rows">
+              <tr><td colspan="7" class="loading-row">ซิงก์พอร์ตจาก Google Sheets เพื่อคำนวณแผน Smart DCA</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
       <section class="allocation-card" aria-label="สัดส่วนสินทรัพย์ในพอร์ต">
         <div class="allocation-header">
           <h2>สัดส่วนแต่ละสินทรัพย์ (%)</h2>
@@ -142,6 +204,6 @@
     <a class="mobile-tab active" href="portfolio.html" aria-current="page"><span>◔</span><small>พอร์ต</small></a>
     <a class="mobile-tab" href="average-cost.html"><span>∑</span><small>CostPilot</small></a>
   </nav>
-  <script src="portfolio.js?v=portfolio-v6"></script>
+  <script src="portfolio.js?v=portfolio-v7"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 const assert = require('node:assert');
-const { calculatePortfolio, validateHoldingInput, parseGoogleSheetUrl, parsePortfolioCsv } = require('./portfolio.js');
+const { calculatePortfolio, calculateRebalancePlan, validateHoldingInput, parseGoogleSheetUrl, parsePortfolioCsv } = require('./portfolio.js');
 
 // 1. Multi-asset allocation with mixed THB & USD currencies
 const result = calculatePortfolio(
@@ -63,14 +63,14 @@ assert.throws(() => validateHoldingInput({ symbol: 'PTT', cost: 0, quantity: 10 
 assert.throws(() => validateHoldingInput({ symbol: 'PTT', cost: 10, quantity: -5 }));
 
 // 4. Google Sheets URL & CSV import
-const csvUrl = parseGoogleSheetUrl('https://docs.google.com/spreadsheets/d/1XJjMCBopfrYrxYYQLa7AxXb6-vAFL3VnlcC7T9VxrD4/edit?gid=146811986#gid=146811986');
+const csvUrl = parseGoogleSheetUrl('https://docs.google.com/spreadsheets/d/SAMPLE_SHEET_ID_123/edit?gid=987654#gid=987654');
 assert.strictEqual(
   csvUrl,
-  'https://docs.google.com/spreadsheets/d/1XJjMCBopfrYrxYYQLa7AxXb6-vAFL3VnlcC7T9VxrD4/gviz/tq?tqx=out:csv&gid=146811986'
+  'https://docs.google.com/spreadsheets/d/SAMPLE_SHEET_ID_123/gviz/tq?tqx=out:csv&gid=987654'
 );
 assert.strictEqual(
-  parseGoogleSheetUrl('https://docs.google.com/spreadsheets/d/1XJjMCBopfrYrxYYQLa7AxXb6-vAFL3VnlcC7T9VxrD4/edit?usp=drivesdk'),
-  'https://docs.google.com/spreadsheets/d/1XJjMCBopfrYrxYYQLa7AxXb6-vAFL3VnlcC7T9VxrD4/gviz/tq?tqx=out:csv&gid=146811986'
+  parseGoogleSheetUrl('https://docs.google.com/spreadsheets/d/SAMPLE_SHEET_ID_123/edit?usp=drivesdk'),
+  'https://docs.google.com/spreadsheets/d/SAMPLE_SHEET_ID_123/gviz/tq?tqx=out:csv&gid=0'
 );
 
 const sampleCsv = [
@@ -106,4 +106,46 @@ assert.strictEqual(sheetCalc.groups.find((g) => g.key === 'US').count, 1);
 assert.strictEqual(sheetCalc.groups.find((g) => g.key === 'Thai').count, 0);
 assert.strictEqual(sheetCalc.groups.find((g) => g.key === 'Other').count, 1);
 
-console.log('Portfolio: multi-currency allocation, group breakdown, live P&L fallback, Google Sheets CSV and validation passed');
+// 5. Smart DCA & 2-Tier Portfolio Rebalancer + Google Sheets Target %
+const targetCsv = [
+  'Ticker,Asset Class,Shares/Units,avg invest,Current Price,Target %',
+  'PTT,Stock (TH),1000,30,30,20%',
+  'NVDA,Stock (US),10,100,100,50%',
+  'BTC,Crypto,0.01,50000,50000,30%',
+].join('\n');
+const parsedTargets = parsePortfolioCsv(targetCsv);
+assert.strictEqual(parsedTargets.holdings[0].targetPct, 20);
+assert.strictEqual(parsedTargets.holdings[1].targetPct, 50);
+assert.strictEqual(parsedTargets.holdings[2].targetPct, 30);
+
+const planBase = calculatePortfolio(parsedTargets.holdings, { baseCurrency: 'THB', usdThbRate: 35 });
+const purePlan = calculateRebalancePlan(planBase, {
+  budget: 10000,
+  mode: 'pure',
+  baseCurrency: 'THB',
+  usdThbRate: 35,
+  groupTargets: { Crypto: 30, US: 50, Thai: 20, Other: 0 },
+  driftThreshold: 5,
+});
+const pureBuySum = purePlan.recommendations.reduce((s, r) => s + r.buyBase, 0);
+assert.ok(Math.abs(pureBuySum - 10000) < 1e-4, 'Pure rebalance must allocate 100% of DCA budget');
+assert.ok(purePlan.alerts.length > 0, 'Should trigger drift alert when allocation deviates >= 5%');
+
+const smartPlan = calculateRebalancePlan(planBase, {
+  budget: 10000,
+  mode: 'smart',
+  baseCurrency: 'THB',
+  usdThbRate: 35,
+  groupTargets: { Crypto: 30, US: 50, Thai: 20, Other: 0 },
+  zoneMap: {
+    'Crypto:BTC': { accumulationZone: 'deep-value', accumulationLabel: 'Deep Value' },
+    'US:NVDA': { accumulationZone: 'overheated', accumulationLabel: 'Overheated' },
+  },
+});
+const smartBuySum = smartPlan.recommendations.reduce((s, r) => s + r.buyBase, 0);
+assert.ok(Math.abs(smartBuySum - 10000) < 1e-4, 'Smart DCA must allocate 100% of DCA budget');
+const btcPure = purePlan.recommendations.find((r) => r.symbol === 'BTC').buyBase;
+const btcSmart = smartPlan.recommendations.find((r) => r.symbol === 'BTC').buyBase;
+assert.ok(btcSmart > btcPure, 'Smart DCA should allocate more to deep-value BTC than pure rebalance');
+
+console.log('Portfolio: multi-currency allocation, group breakdown, live P&L fallback, Google Sheets CSV, Target % and Smart DCA Rebalancer passed');

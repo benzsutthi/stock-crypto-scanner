@@ -49,6 +49,15 @@ if (typeof document!=='undefined') {
   document.querySelector('#example').addEventListener('click',()=>{for(const [id,value] of Object.entries({'asset-name':'หุ้น A','currency':'THB','old-price':'100','old-quantity':'1000','new-price':'80','new-quantity':'1000','fees':'0'}))document.querySelector('#'+id).value=value;update();});
   if(typeof window!=='undefined'&&typeof URLSearchParams!=='undefined'){
     const params=new URLSearchParams(window.location.search);
-    if(params.get('symbol')){document.querySelector('#asset-name').value=params.get('symbol');if(params.get('currency'))document.querySelector('#currency').value=params.get('currency');update();}
+    const hasPrefill=['symbol','currency','oldPrice','oldQty','newPrice','newQty'].some(k=>params.get(k));
+    if(hasPrefill){
+      if(params.get('symbol'))document.querySelector('#asset-name').value=params.get('symbol');
+      if(params.get('currency'))document.querySelector('#currency').value=params.get('currency');
+      if(params.get('oldPrice'))document.querySelector('#old-price').value=params.get('oldPrice');
+      if(params.get('oldQty'))document.querySelector('#old-quantity').value=params.get('oldQty');
+      if(params.get('newPrice'))document.querySelector('#new-price').value=params.get('newPrice');
+      if(params.get('newQty'))document.querySelector('#new-quantity').value=params.get('newQty');
+      update();
+    }
   }
 }

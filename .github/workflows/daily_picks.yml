@@ -16,7 +16,7 @@ concurrency:
 jobs:
   daily-digest:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v6
@@ -47,7 +47,7 @@ jobs:
       - name: Refresh data before selecting daily picks
         run: |
           mkdir -p .daily-picks-data
-          python stock-crypto-scanner/build_market_data.py --output .daily-picks-data/stocks.json --previous .market-cache/stocks.json
+          python stock-crypto-scanner/build_market_data.py --output .daily-picks-data/stocks.json --previous .market-cache/stocks.json --skip-fundamentals
           python stock-crypto-scanner/build_crypto_data.py --output .daily-picks-data/crypto.json --previous .market-cache/crypto.json
       - name: Send daily Top 3 or preview
         env:

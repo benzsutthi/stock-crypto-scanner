@@ -11,6 +11,7 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import requests
+from line_client import broadcast_messages
 from refresh_policy import stock_session
 
 SITE = 'https://benzsutthi.github.io/stock-crypto-scanner'
@@ -95,23 +96,16 @@ def send_once(path, token, report, report_date, symbols):
         state.update(pendingDate=report_date,pendingReport=report,pendingSymbols=symbols)
     path.parent.mkdir(parents=True,exist_ok=True)
     path.write_text(json.dumps(state,ensure_ascii=False),encoding='utf-8')
-    retry_key=str(uuid.uuid5(uuid.NAMESPACE_URL,SITE+'/daily-picks/'+report_date))
-    payload={'messages':[{'type':'text','text':state['pendingReport']}]}
     if len(state['pendingReport'])>4900:
         raise ValueError('Daily report exceeds LINE text limit')
-    for attempt in range(3):
-        try:
-            response=requests.post('https://api.line.me/v2/bot/message/broadcast',
-                                   headers={'Authorization':'Bearer '+token,'X-Line-Retry-Key':retry_key},json=payload,timeout=30)
-            if response.status_code==409 and response.headers.get('x-line-accepted-request-id'):
-                break
-            if response.status_code>=500 and attempt<2:
-                time.sleep(2**(attempt+1));continue
-            response.raise_for_status()
-            break
-        except (requests.Timeout,requests.ConnectionError):
-            if attempt==2:raise
-            time.sleep(2**(attempt+1))
+    broadcast_messages(
+        token,
+        [{'type':'text','text':state['pendingReport']}],
+        f'daily-picks/{report_date}',
+        site=SITE,
+        post_fn=requests.post,
+        sleep_fn=time.sleep,
+    )
     state.update(sentDate=report_date,sentSymbols=state['pendingSymbols'])
     for key in ('pendingDate','pendingReport','pendingSymbols'):state.pop(key,None)
     path.write_text(json.dumps(state,ensure_ascii=False),encoding='utf-8')

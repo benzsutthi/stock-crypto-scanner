@@ -14,9 +14,9 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import requests
+from line_client import broadcast_messages
 
 SITE = 'https://benzsutthi.github.io/stock-crypto-scanner'
-DEFAULT_SHEET_URL = 'https://docs.google.com/spreadsheets/d/1XJjMCBopfrYrxYYQLa7AxXb6-vAFL3VnlcC7T9VxrD4/edit?gid=146811986#gid=146811986'
 BANGKOK = ZoneInfo('Asia/Bangkok')
 
 
@@ -27,8 +27,7 @@ def parse_sheet_csv_url(url: str) -> str:
         raise ValueError('Invalid Google Sheets URL')
     sheet_id = m.group(1)
     gid_match = re.search(r'[?#&]gid=(\d+)', raw)
-    default_gid = '146811986' if sheet_id == '1XJjMCBopfrYrxYYQLa7AxXb6-vAFL3VnlcC7T9VxrD4' else '0'
-    gid = gid_match.group(1) if gid_match else default_gid
+    gid = gid_match.group(1) if gid_match else '0'
     return f'https://docs.google.com/spreadsheets/d/{sheet_id}/gviz/tq?tqx=out:csv&gid={gid}'
 
 
@@ -292,29 +291,29 @@ def build_portfolio_flex(summary: dict, now: datetime | None = None) -> dict:
     }
 
 
+def already_sent_today(state_path: Path, report_date: str) -> bool:
+    if not state_path.exists():
+        return False
+    try:
+        state = json.loads(state_path.read_text(encoding='utf-8'))
+        return state.get('sentDate') == report_date
+    except (OSError, ValueError, TypeError):
+        return False
+
+
 def send_once(state_path: Path, token: str, flex_msg: dict, report_date: str):
-    state = json.loads(state_path.read_text(encoding='utf-8')) if state_path.exists() else {}
-    if state.get('sentDate') == report_date:
+    if already_sent_today(state_path, report_date):
         print('Daily portfolio report already sent today; skipped.')
         return False
 
-    retry_key = str(uuid.uuid5(uuid.NAMESPACE_URL, f'{SITE}/daily-portfolio/{report_date}'))
-    payload = {'messages': [flex_msg]}
-    headers = {'Authorization': f'Bearer {token}', 'X-Line-Retry-Key': retry_key}
-    for attempt in range(3):
-        try:
-            resp = requests.post('https://api.line.me/v2/bot/message/broadcast', headers=headers, json=payload, timeout=30)
-            if resp.status_code == 409 and resp.headers.get('x-line-accepted-request-id'):
-                break
-            if resp.status_code >= 500 and attempt < 2:
-                time.sleep(2 ** (attempt + 1))
-                continue
-            resp.raise_for_status()
-            break
-        except (requests.Timeout, requests.ConnectionError):
-            if attempt == 2:
-                raise
-            time.sleep(2 ** (attempt + 1))
+    broadcast_messages(
+        token,
+        [flex_msg],
+        f'daily-portfolio/{report_date}',
+        site=SITE,
+        post_fn=requests.post,
+        sleep_fn=time.sleep,
+    )
 
     state_path.parent.mkdir(parents=True, exist_ok=True)
     state_path.write_text(json.dumps({'sentDate': report_date}, ensure_ascii=False), encoding='utf-8')
@@ -375,6 +374,16 @@ def main():
         )
     )
 
+    today_bangkok = datetime.now(timezone.utc).astimezone(BANGKOK).date().isoformat()
+    if not dry and already_sent_today(args.state, today_bangkok):
+        print('Daily portfolio report already sent today; skipped before waiting/fetching.')
+        return
+
+    sheet_url = os.getenv('PORTFOLIO_SHEET_URL', '').strip()
+    if not sheet_url:
+        print('PORTFOLIO_SHEET_URL secret is not configured; skipped.')
+        return
+
     if is_scheduled:
         if not check_or_wait_schedule_time():
             return
@@ -382,7 +391,6 @@ def main():
     now = datetime.now(timezone.utc)
     report_date = now.astimezone(BANGKOK).date().isoformat()
 
-    sheet_url = os.getenv('PORTFOLIO_SHEET_URL') or DEFAULT_SHEET_URL
     csv_url = parse_sheet_csv_url(sheet_url)
     resp = requests.get(csv_url, timeout=30)
     resp.raise_for_status()

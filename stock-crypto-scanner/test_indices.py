@@ -89,6 +89,17 @@ class IndexOverviewTest(unittest.TestCase):
         self.assertEqual(result['changeBasis'],'utc-close')
         self.assertAlmostEqual(result['changePercent'],10.)
 
+    def test_compose_fx_uses_live_quote_or_daily_fallback(self):
+        from build_indices import compose_fx
+        fx = compose_fx({'regularMarketPrice': 34.125, 'regularMarketTime': 1790886937})
+        self.assertEqual(fx['pair'], 'USDTHB')
+        self.assertAlmostEqual(fx['rate'], 34.125)
+        daily = pd.DataFrame({'Close': [33.85]}, index=pd.to_datetime(['2026-10-01T00:00:00Z']))
+        fx_fb = compose_fx({}, daily)
+        self.assertAlmostEqual(fx_fb['rate'], 33.85)
+        with self.assertRaises(ValueError):
+            compose_fx({'regularMarketPrice': 999.0})
+
 
 if __name__=='__main__':
     unittest.main()

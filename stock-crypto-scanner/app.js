@@ -9,14 +9,43 @@ let selectedMarket = 'All';
 let historyPending = false;
 const stored = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
 let watchlist = new Set(stored('ms-watchlist', []));
+let screenerMode = stored('ms-screener-mode', 'longterm') === 'swing' ? 'swing' : 'longterm';
 let page = 1;
 const pageSize = 25;
 const assetKey = a => `${a.market}:${a.symbol}`;
+function buildPortfolioLookup(holdings) {
+  const keys = new Set();
+  const syms = new Set();
+  for (const h of (Array.isArray(holdings) ? holdings : [])) {
+    const sym = String(h?.symbol || '').trim().toUpperCase();
+    if (!sym) continue;
+    const market = h?.market || 'Other';
+    keys.add(`${market}:${sym}`);
+    syms.add(sym);
+    if (market === 'Crypto' && sym.endsWith('THB') && sym.length > 3) syms.add(sym.slice(0, -3));
+    if (market === 'Crypto' && sym.endsWith('USDT') && sym.length > 4) syms.add(sym.slice(0, -4));
+  }
+  return { keys, syms };
+}
+let portfolioLookup = buildPortfolioLookup(stored('ms-portfolio-holdings', []));
+const isInPortfolio = a => portfolioLookup.keys.has(assetKey(a)) || portfolioLookup.syms.has(String(a?.symbol || '').toUpperCase());
 const money = (n, currency='USD') => new Intl.NumberFormat('en-US',{style:'currency',currency,minimumFractionDigits:n<1?4:2,maximumFractionDigits:n<1?6:2}).format(n);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function makeStock(items, market) { return items.map(([symbol,name,sector])=>({symbol,name,sector,market,price:null,change:null,trend:'รอข้อมูล',signal:'รายการติดตาม'})); }
 let stocks=[...makeStock(thaiStocks,'Thai'),...makeStock(usStocks,'US')];
 function scoreCellHtml(asset) {
+  if (screenerMode === 'longterm') {
+    const hasDca = Number.isFinite(asset.accumulationScore);
+    const score = hasDca ? Math.round(asset.accumulationScore) : 0;
+    const zone = asset.accumulationZone || (score >= 75 ? 'deep-value' : score >= 58 ? 'accumulate' : score >= 38 ? 'fair' : 'overheated');
+    const tierMap = { 'deep-value': ['high', 'สะสมเข้มข้น'], accumulate: ['strong', 'ทยอยสะสม'], fair: ['mid', 'DCA ปกติ'], overheated: ['overheated', 'ชะลอซื้อ'] };
+    const [tier, label] = hasDca ? (tierMap[zone] || ['mid', 'DCA ปกติ']) : ['zero', '—'];
+    const pct = Math.min(100, Math.max(0, score));
+    const mayerTag = Number.isFinite(asset.mayerMultiple)
+      ? `<span class="score-early" title="ราคา / EMA200">M ${asset.mayerMultiple.toFixed(2)}×</span>`
+      : '';
+    return `<td class="align-right score-cell"><div class="score-box score-${tier}" title="คะแนนโซนสะสม DCA ${score}/100 (${label})"><div class="score-head"><b class="score-val">${hasDca ? score : '—'}</b><span class="score-unit">dca</span></div><div class="score-meter"><div class="score-meter-fill" style="width:${pct}%"></div></div><span class="score-tier">${label}</span>${mayerTag}</div></td>`;
+  }
   const score = Number.isFinite(asset.score) ? Math.round(asset.score) : 0;
   const tier = score >= 60 ? 'high' : score >= 40 ? 'strong' : score >= 20 ? 'mid' : score > 0 ? 'low' : 'zero';
   const label = score >= 60 ? 'เด่นมาก' : score >= 40 ? 'น่าจับตา' : score >= 20 ? 'ปานกลาง' : score > 0 ? 'เริ่มต้น' : '—';
@@ -33,6 +62,7 @@ function row(asset) {
   const isUp=asset.change!==null&&asset.change>=0;
   const changeText=!Number.isFinite(asset.change)?'—':`${isUp?'+':''}${asset.change.toFixed(2)}%`;
   const badge=asset.market==='Thai'?'SET':asset.market==='US'?'US STOCK':'CRYPTO';
+  const heldBadge=isInPortfolio(asset)?'<span class="in-portfolio-badge" title="สินทรัพย์นี้มีอยู่ในพอร์ตของคุณ">ถือในพอร์ต</span>':'';
   const signals=(asset.signals||[]).filter(s=>!['relative-strength','liquidity','strong-close'].includes(s.type)||qualityFresh(asset));
   const customCash=document.querySelector('#liquidity-min')?.value;
   if(customCash!==undefined&&customCash!==''&&qualityFresh(asset)&&Number.isFinite(asset.avgTurnover20)&&['THB','USD','USDT'].includes(asset.liquidityCurrency)&&asset.avgTurnover20>=Number(customCash)*1000000){
@@ -49,12 +79,33 @@ function row(asset) {
   const rs=n=>Number.isFinite(n)?`${n>=0?'+':''}${n.toFixed(2)} pp`:'—';
   const turnover=Number.isFinite(asset.avgTurnover20)&&asset.liquidityCurrency?`${asset.liquidityBasis?.startsWith('estimated')?'≈':''}${new Intl.NumberFormat('en-US',{notation:'compact',maximumFractionDigits:2}).format(asset.avgTurnover20)} ${esc(asset.liquidityCurrency)}`:'—';
   const quality=`<small class="signal-empty metric-detail" title="${esc(asset.rsSource||'ข้อมูล benchmark ไม่ครบ')}">RS20 ${rs(asset.relativeStrength20)} · RS60 ${rs(asset.relativeStrength60)} vs ${esc(asset.rsBenchmark||'—')}</small><small class="signal-empty metric-detail" title="${esc(asset.liquidityBasis||'')}">มูลค่าเฉลี่ย20D ${turnover} · ปิดในแท่ง ${Number.isFinite(asset.closeLocation)?(asset.closeLocation*100).toFixed(0)+'%':'—'}</small>`;
-  return `<tr><td><div class="asset-cell"><button class="watch-star" data-watch="${esc(assetKey(asset))}" aria-label="ติดตาม ${esc(symbol)}" aria-pressed="${watchlist.has(assetKey(asset))}">${watchlist.has(assetKey(asset))?'★':'☆'}</button><span class="coin-logo ${type}">${esc(logo)}</span><button type="button" class="asset-detail-btn" data-detail="${esc(assetKey(asset))}"><span class="asset-name">${esc(asset.name)}</span><span class="asset-symbol">${esc(symbol)}${asset.sector?` · ${esc(asset.sector)}`:''}</span>${metadata}</button></div></td><td><span class="market-badge ${type}">${badge}</span></td>${scoreCellHtml(asset)}<td class="align-right price">${price}<small class="signal-empty metric-detail">${asset.quoteType==='15m'?'แท่ง 15m · ':crypto?'ราคาอ้างอิง · ':'ปิดรายวัน · '}${esc(quoteLabel)}</small></td><td class="align-right ${asset.change===null?'':isUp?'change-up':'change-down'}">${changeText}</td><td class="align-right ${rsiClass}">${rsiText}</td><td class="signals-cell">${badges}<small class="signal-empty metric-detail">Volume ${Number.isFinite(asset.volumeRatio)?asset.volumeRatio.toFixed(2)+'×':'—'} · ระยะจาก High20 ${Number.isFinite(asset.breakoutDistance)?asset.breakoutDistance.toFixed(2)+'%':'—'} (แท่งปิด)</small>${quality}</td></tr>`;
+  let rightColHtml;
+  if (screenerMode === 'longterm') {
+    const zoneHtml = asset.accumulationZone
+      ? `<span class="zone-badge ${esc(asset.accumulationZone)}">${esc(asset.accumulationLabel || asset.accumulationZone)}</span>`
+      : '<span class="signal-empty">รอข้อมูลเทรนด์ระยะยาว</span>';
+    const ema200Str = Number.isFinite(asset.ema200Distance)
+      ? `vs EMA200 ${asset.ema200Distance >= 0 ? '+' : ''}${asset.ema200Distance.toFixed(1)}%${Number.isFinite(asset.mayerMultiple) ? ` (Mayer ${asset.mayerMultiple.toFixed(2)}×)` : ''}`
+      : 'EMA200 —';
+    const ddStr = Number.isFinite(asset.high52wDistance) ? `52W High ${asset.high52wDistance.toFixed(1)}%` : '52W —';
+    const wRsiStr = Number.isFinite(asset.weeklyRsi) ? `W-RSI ${asset.weeklyRsi.toFixed(1)}` : '';
+    const fundChips = [];
+    if (Number.isFinite(asset.trailingPE)) fundChips.push(`<span class="fund-chip">P/E ${asset.trailingPE.toFixed(1)}</span>`);
+    if (Number.isFinite(asset.forwardPE)) fundChips.push(`<span class="fund-chip">Fwd P/E ${asset.forwardPE.toFixed(1)}</span>`);
+    if (Number.isFinite(asset.dividendYield)) fundChips.push(`<span class="fund-chip">Div ${asset.dividendYield.toFixed(2)}%</span>`);
+    if (Number.isFinite(asset.roe)) fundChips.push(`<span class="fund-chip">ROE ${asset.roe.toFixed(1)}%</span>`);
+    const fundHtml = fundChips.length ? `<div class="fund-row">${fundChips.join('')}</div>` : '';
+    rightColHtml = `${zoneHtml}<small class="signal-empty metric-detail">${ema200Str} · ${ddStr}${wRsiStr ? ' · ' + wRsiStr : ''}</small>${fundHtml}${quality}`;
+  } else {
+    rightColHtml = `${badges}<small class="signal-empty metric-detail">Volume ${Number.isFinite(asset.volumeRatio)?asset.volumeRatio.toFixed(2)+'×':'—'} · ระยะจาก High20 ${Number.isFinite(asset.breakoutDistance)?asset.breakoutDistance.toFixed(2)+'%':'—'} (แท่งปิด)</small>${quality}`;
+  }
+  return `<tr><td><div class="asset-cell"><button class="watch-star" data-watch="${esc(assetKey(asset))}" aria-label="ติดตาม ${esc(symbol)}" aria-pressed="${watchlist.has(assetKey(asset))}">${watchlist.has(assetKey(asset))?'★':'☆'}</button><span class="coin-logo ${type}">${esc(logo)}</span><button type="button" class="asset-detail-btn" data-detail="${esc(assetKey(asset))}"><span class="asset-name">${esc(asset.name)}${heldBadge}</span><span class="asset-symbol">${esc(symbol)}${asset.sector?` · ${esc(asset.sector)}`:''}</span>${metadata}</button></div></td><td><span class="market-badge ${type}">${badge}</span></td>${scoreCellHtml(asset)}<td class="align-right price">${price}<small class="signal-empty metric-detail">${asset.quoteType==='15m'?'แท่ง 15m · ':crypto?'ราคาอ้างอิง · ':'ปิดรายวัน · '}${esc(quoteLabel)}</small></td><td class="align-right ${asset.change===null?'':isUp?'change-up':'change-down'}">${changeText}</td><td class="align-right ${rsiClass}">${rsiText}</td><td class="signals-cell">${rightColHtml}</td></tr>`;
 }
 function qualityFresh(a, now=new Date()){
   if(a.historyUnavailable||a.historyStale||a.updateError||!a.priceDate||!a.snapshotAt)return false;
   const snapshotAge=now.getTime()-Date.parse(a.snapshotAt);
   if(!Number.isFinite(snapshotAge)||snapshotAge<0||snapshotAge>3*3600000)return false;
+  if(typeof a.historyTarget==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(a.historyTarget))return a.priceDate===a.historyTarget;
   const zone=a.market==='Thai'?'Asia/Bangkok':a.market==='US'?'America/New_York':'UTC';
   const parts=Object.fromEntries(new Intl.DateTimeFormat('en-CA',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(now).map(p=>[p.type,p.value]));
   const date=new Date(`${parts.year}-${parts.month}-${parts.day}T00:00:00Z`);
@@ -85,7 +136,37 @@ function matchesFilters(a){
   if(cashMin!==''&&(!Number.isFinite(Number(cashMin))||Number(cashMin)<0||!qualityFresh(a)||!['THB','USD','USDT'].includes(a.liquidityCurrency)||!Number.isFinite(a.avgTurnover20)||a.avgTurnover20<Number(cashMin)*1000000))return false;
   const closeMin=document.querySelector('#close-min').value;
   if(closeMin!==''&&(!qualityFresh(a)||!Number.isFinite(a.closeLocation)||a.closeLocation*100<Number(closeMin)))return false;
+  const zoneFilter=document.querySelector('#zone-filter')?.value||'';
+  if(zoneFilter!==''&&a.accumulationZone!==zoneFilter)return false;
+  const divMin=document.querySelector('#div-min')?.value??'';
+  if(divMin!==''&&(!Number.isFinite(a.dividendYield)||a.dividendYield<Number(divMin)))return false;
+  const peMax=document.querySelector('#pe-max')?.value??'';
+  if(peMax!==''&&(!Number.isFinite(a.trailingPE)||a.trailingPE>Number(peMax)))return false;
+  const mayerMax=document.querySelector('#mayer-max')?.value??'';
+  if(mayerMax!==''&&(!Number.isFinite(a.mayerMultiple)||a.mayerMultiple>Number(mayerMax)))return false;
+  if(document.querySelector('#portfolio-only')?.checked&&typeof isInPortfolio==='function'&&!isInPortfolio(a))return false;
   return !document.querySelector('#watch-only').checked||watchlist.has(assetKey(a));
+}
+let sortBy='score';
+let sortDir='desc';
+function compareAssets(a,b,earlyMode){
+  const dir=sortDir==='asc'?1:-1;
+  if(sortBy==='symbol')return dir*String(a.symbol||'').localeCompare(String(b.symbol||''));
+  if(sortBy==='score'){
+    if(screenerMode==='longterm'){
+      const av=Number.isFinite(a.accumulationScore)?a.accumulationScore:-1;
+      const bv=Number.isFinite(b.accumulationScore)?b.accumulationScore:-1;
+      if(av!==bv)return dir*(av-bv);
+      return (b.score||0)-(a.score||0);
+    }
+    return (earlyMode?dir*((a.earlyScore||0)-(b.earlyScore||0)):0)
+      || dir*((a.score||0)-(b.score||0))
+      || ((b.change??-Infinity)-(a.change??-Infinity));
+  }
+  const av=Number.isFinite(a[sortBy])?a[sortBy]:(sortDir==='asc'?Infinity:-Infinity);
+  const bv=Number.isFinite(b[sortBy])?b[sortBy]:(sortDir==='asc'?Infinity:-Infinity);
+  if(av!==bv)return dir*(av-bv);
+  return (b.score||0)-(a.score||0);
 }
 function render(){
   const q=document.querySelector('#search').value.trim().toLowerCase();
@@ -95,7 +176,7 @@ function render(){
    const earlyMode=signalFilter==='early-cycle'||[...document.querySelectorAll('[data-condition]:checked')].some(e=>e.value==='early-cycle');
    if(['relative-strength','liquidity','strong-close'].includes(signalFilter))for(let i=filtered.length-1;i>=0;i--)if(!qualityFresh(filtered[i]))filtered.splice(i,1);
    if(earlyMode)for(let i=filtered.length-1;i>=0;i--)if(!earlyFresh(filtered[i]))filtered.splice(i,1);
-   filtered.sort((a,b)=>(earlyMode?(b.earlyScore||0)-(a.earlyScore||0):0)||(b.score||0)-(a.score||0)||(b.change??-Infinity)-(a.change??-Infinity));
+   filtered.sort((a,b)=>compareAssets(a,b,earlyMode));
   const pages=Math.max(1,Math.ceil(filtered.length/pageSize));page=Math.min(page,pages);
   const visible=filtered.slice((page-1)*pageSize,page*pageSize);
   document.querySelector('#asset-rows').innerHTML=visible.length?visible.map(row).join(''):'<tr><td colspan="7" class="loading-row">ไม่พบสินทรัพย์ที่ค้นหา</td></tr>';
@@ -110,6 +191,23 @@ function render(){
   document.querySelector('#page-next').disabled=page===pages;
   document.querySelectorAll('[data-market]').forEach(el=>el.classList.toggle('active',el.dataset.market===selectedMarket&&el.classList.contains('tab')));
   document.querySelectorAll('.market-link').forEach(el=>el.classList.toggle('selected',el.dataset.market===selectedMarket));
+  document.querySelectorAll('.mode-btn[data-mode]').forEach(btn=>{
+    const active=btn.dataset.mode===screenerMode;
+    btn.classList.toggle('active',active);
+    btn.setAttribute('aria-selected',String(active));
+  });
+  const scoreColLabel=document.querySelector('#score-col-label');
+  if(scoreColLabel)scoreColLabel.textContent=screenerMode==='longterm'?'โซนสะสม DCA':'คะแนน';
+  const signalsColLabel=document.querySelector('#signals-col-label');
+  if(signalsColLabel)signalsColLabel.textContent=screenerMode==='longterm'?'โซนสะสม · เทรนด์ใหญ่ · พื้นฐาน':'สัญญาณเทคนิค';
+  document.querySelectorAll('.sort-btn[data-sort]').forEach(btn=>{
+    const active=btn.dataset.sort===sortBy;
+    btn.classList.toggle('active',active);
+    const icon=btn.querySelector('.sort-icon');
+    if(icon)icon.textContent=active?(sortDir==='asc'?'↑':'↓'):'↕';
+    const th=btn.closest('th');
+    if(th){active?th.setAttribute('aria-sort',sortDir==='asc'?'ascending':'descending'):th.removeAttribute('aria-sort');}
+  });
 }
 async function loadStockSnapshot(){
   const note=document.querySelector('#data-note');
@@ -225,9 +323,10 @@ const filters=document.createElement('section');
 filters.className='advanced-filters';
 filters.innerHTML=`<h3>เงื่อนไขคัดกรอง</h3><div class="filter-grid"><label>รูปแบบ <select id="filter-mode"><option value="and">ตรงทุกข้อ (AND)</option><option value="or">อย่างน้อยหนึ่งข้อ (OR)</option></select></label><label>Preset <select id="preset"><option value="">เลือกชุดเงื่อนไข</option><option value="breakout">Breakout แข็งแรง</option><option value="momentum">โมเมนตัมขาขึ้น</option><option value="oversold">Oversold</option></select></label><label>RSI ต่ำสุด <input id="rsi-min" type="number" min="0" max="100"></label><label>RSI สูงสุด <input id="rsi-max" type="number" min="0" max="100"></label><label>Volume ขั้นต่ำ (×) <input id="volume-min" type="number" min="0" step="0.1"></label><label>คะแนนขั้นต่ำ <input id="score-min" type="number" min="0"></label></div><div class="condition-list">${[['breakout','Breakout 20D'],['rsi-high','RSI ≥70'],['rsi-momentum','RSI 55–70'],['volume','Volume Spike'],['macd','MACD Cross'],['trend','EMA ขาขึ้น'],['rsi-low','Oversold']].map(([v,l])=>`<label><input data-condition type="checkbox" value="${v}"> ${l}</label>`).join('')}</div><div class="filter-actions"><button id="save-filters">บันทึกตัวกรอง</button><button id="reset-filters">ล้างเงื่อนไข</button><label><input id="watch-only" type="checkbox"> เฉพาะ Watchlist</label><button id="export-watch">ส่งออก Watchlist สำหรับ LINE</button><span id="filter-message" role="status"></span></div><small>Watchlist บันทึกในเบราว์เซอร์นี้ · LINE ใช้รายการที่ส่งออกไปตั้งค่าใน GitHub Secrets</small>`;
 document.querySelector('.table-wrap').before(filters);
-filters.querySelector('.filter-grid').insertAdjacentHTML('beforeend','<label>ช่วง Relative Strength<select id="rs-period"><option value="20">20 แท่งปิด</option><option value="60">60 แท่งปิด</option></select></label><label>RS ขั้นต่ำ (ส่วนต่าง pp)<input id="rs-min" type="number" step="0.1" placeholder="ไม่กรอง"></label><label>มูลค่าเฉลี่ย20D ขั้นต่ำ (ล้าน)<input id="liquidity-min" type="number" min="0" step="0.1" placeholder="หน่วย THB/USD/USDT รายตัว"></label><label>ปิดในแท่งขั้นต่ำ (%)<input id="close-min" type="number" min="0" max="100" step="1" placeholder="เช่น 75"></label>');
+filters.querySelector('.filter-grid').insertAdjacentHTML('beforeend','<label>ช่วง Relative Strength<select id="rs-period"><option value="20">20 แท่งปิด</option><option value="60">60 แท่งปิด</option></select></label><label>RS ขั้นต่ำ (ส่วนต่าง pp)<input id="rs-min" type="number" step="0.1" placeholder="ไม่กรอง"></label><label>มูลค่าเฉลี่ย20D ขั้นต่ำ (ล้าน)<input id="liquidity-min" type="number" min="0" step="0.1" placeholder="หน่วย THB/USD/USDT รายตัว"></label><label>ปิดในแท่งขั้นต่ำ (%)<input id="close-min" type="number" min="0" max="100" step="1" placeholder="เช่น 75"></label><label>โซนสะสม (DCA)<select id="zone-filter"><option value="">ทุกโซน</option><option value="deep-value">สะสมเข้มข้น · Deep Value</option><option value="accumulate">ทยอยสะสม · Accumulate</option><option value="fair">DCA ปกติ · Fair</option><option value="overheated">ชะลอ/ร้อนแรง · Overheated</option></select></label><label>ปันผลขั้นต่ำ (% Div)<input id="div-min" type="number" min="0" step="0.1" placeholder="เช่น 3"></label><label>P/E สูงสุด<input id="pe-max" type="number" min="0" step="1" placeholder="เช่น 25"></label><label>Mayer สูงสุด (vs EMA200)<input id="mayer-max" type="number" min="0" step="0.05" placeholder="เช่น 1.0"></label>');
 filters.querySelector('.condition-list').insertAdjacentHTML('beforeend','<label><input data-condition type="checkbox" value="relative-strength"> RS เหนือตลาด 20+60D</label><label><input data-condition type="checkbox" value="liquidity"> สภาพคล่องผ่านเกณฑ์</label><label><input data-condition type="checkbox" value="strong-close"> Strong Close</label>');
-document.querySelector('#preset').insertAdjacentHTML('beforeend','<option value="leaders">Market Leaders · RS + Liquidity</option><option value="quality-breakout">Breakout Quality · ปิดแข็งแรง</option>');
+filters.querySelector('#watch-only').closest('label').insertAdjacentHTML('afterend','<label><input id="portfolio-only" type="checkbox"> เฉพาะที่ถือในพอร์ต</label>');
+document.querySelector('#preset').insertAdjacentHTML('beforeend','<option value="dca-deep">🌱 โซนสะสมเข้มข้น (Deep Value)</option><option value="dca-dividend">💰 หุ้นปันผลเด่น (Div ≥3% · P/E ≤25)</option><option value="dca-crypto-mayer">₿ Crypto โซนสะสม (Mayer ≤1.0)</option><option value="leaders">Market Leaders · RS + Liquidity</option><option value="quality-breakout">Breakout Quality · ปิดแข็งแรง</option>');
 document.querySelector('#signal-filter').insertAdjacentHTML('beforeend','<option value="relative-strength">Relative Strength</option><option value="liquidity">Liquidity</option><option value="strong-close">Strong Close</option>');
 filters.insertAdjacentHTML('beforeend','<p class="quality-guide">RS คือผลตอบแทนส่วนต่างกับ SET / S&P 500 / BTC บนวันเดียวกัน (pp ไม่ใช่ RSI) · Liquidity เริ่มต้น: ไทย 20M THB, US 10M USD, Crypto 5M USD/USDT · มูลค่าหุ้นประมาณจากปิดปรับสิทธิ × Volume; Yahoo crypto ใช้ Volume USD ที่รายงาน และ Binance ใช้ QuoteVolume USDT · Strong Close: ปิด ≥75% ของช่วง High–Low และ Volume ≥1.5× · ใช้แท่งปิดที่ไม่ล่าช้าเท่านั้น</p>');
 document.querySelector('#preset').insertAdjacentHTML('beforeend','<option value="early">ต้นรอบรายวัน · ไม่ไล่ราคา</option>');
@@ -237,11 +336,11 @@ filters.insertAdjacentHTML('beforeend','<p class="crypto-data-status">ต้น�
 const pagination=document.createElement('div');pagination.className='pagination';
 pagination.innerHTML='<button id="page-prev">← ก่อนหน้า</button><span id="page-label"></span><button id="page-next">ถัดไป →</button>';
 document.querySelector('.table-wrap').after(pagination);
-const numericFilterIds=['rsi-min','rsi-max','volume-min','score-min','rs-min','liquidity-min','close-min'];
-const filterState=()=>({mode:document.querySelector('#filter-mode').value,market:selectedMarket,rsPeriod:document.querySelector('#rs-period').value,types:[...document.querySelectorAll('[data-condition]:checked')].map(e=>e.value),values:Object.fromEntries(numericFilterIds.map(id=>[id,document.querySelector('#'+id).value]))});
-function applyFilterState(s){document.querySelector('#filter-mode').value=s.mode||'and';selectedMarket=s.market||'All';document.querySelector('#rs-period').value=s.rsPeriod||'20';document.querySelectorAll('[data-condition]').forEach(e=>e.checked=(s.types||[]).includes(e.value));for(const id of numericFilterIds)document.querySelector('#'+id).value=s.values?.[id]??'';document.querySelector('#signal-filter').value='all';page=1;render();}
+const numericFilterIds=['rsi-min','rsi-max','volume-min','score-min','rs-min','liquidity-min','close-min','div-min','pe-max','mayer-max'];
+const filterState=()=>({mode:document.querySelector('#filter-mode').value,market:selectedMarket,rsPeriod:document.querySelector('#rs-period').value,zone:document.querySelector('#zone-filter')?.value||'',portfolioOnly:Boolean(document.querySelector('#portfolio-only')?.checked),types:[...document.querySelectorAll('[data-condition]:checked')].map(e=>e.value),values:Object.fromEntries(numericFilterIds.map(id=>[id,document.querySelector('#'+id)?.value??'']))});
+function applyFilterState(s){document.querySelector('#filter-mode').value=s.mode||'and';selectedMarket=s.market||'All';document.querySelector('#rs-period').value=s.rsPeriod||'20';const zf=document.querySelector('#zone-filter');if(zf)zf.value=s.zone||'';const po=document.querySelector('#portfolio-only');if(po)po.checked=Boolean(s.portfolioOnly);document.querySelectorAll('[data-condition]').forEach(e=>e.checked=(s.types||[]).includes(e.value));for(const id of numericFilterIds){const el=document.querySelector('#'+id);if(el)el.value=s.values?.[id]??'';}document.querySelector('#signal-filter').value='all';page=1;render();}
 filters.addEventListener('change',()=>{page=1;render();});
-document.querySelector('#preset').addEventListener('change',e=>{const presets={leaders:{types:['relative-strength','liquidity']},'quality-breakout':{types:['breakout','volume','strong-close','liquidity'],values:{'volume-min':1.5,'close-min':75}},early:{types:['early-cycle'],values:{'rsi-min':45,'rsi-max':65,'volume-min':1.2}},breakout:{types:['breakout','volume'],values:{'rsi-min':55,'rsi-max':70,'volume-min':1.5}},momentum:{types:['trend','rsi-momentum'],values:{'rsi-min':55,'rsi-max':69.9}},oversold:{types:['rsi-low'],values:{'rsi-max':29.9}}};if(presets[e.target.value])applyFilterState({...presets[e.target.value],market:selectedMarket});});
+document.querySelector('#preset').addEventListener('change',e=>{const presets={'dca-deep':{zone:'deep-value',screenerMode:'longterm'},'dca-dividend':{values:{'div-min':3,'pe-max':25},screenerMode:'longterm'},'dca-crypto-mayer':{market:'Crypto',values:{'mayer-max':1.0},screenerMode:'longterm'},leaders:{types:['relative-strength','liquidity'],screenerMode:'swing'},'quality-breakout':{types:['breakout','volume','strong-close','liquidity'],values:{'volume-min':1.5,'close-min':75},screenerMode:'swing'},early:{types:['early-cycle'],values:{'rsi-min':45,'rsi-max':65,'volume-min':1.2},screenerMode:'swing'},breakout:{types:['breakout','volume'],values:{'rsi-min':55,'rsi-max':70,'volume-min':1.5},screenerMode:'swing'},momentum:{types:['trend','rsi-momentum'],values:{'rsi-min':55,'rsi-max':69.9},screenerMode:'swing'},oversold:{types:['rsi-low'],values:{'rsi-max':29.9},screenerMode:'swing'}};const p=presets[e.target.value];if(p){if(p.screenerMode){screenerMode=p.screenerMode;try{localStorage.setItem('ms-screener-mode',screenerMode);}catch{}}applyFilterState({...p,market:p.market||selectedMarket});}});
 document.querySelector('#save-filters').addEventListener('click',()=>{try{localStorage.setItem('ms-filters',JSON.stringify(filterState()));document.querySelector('#filter-message').textContent='บันทึกแล้ว';}catch{document.querySelector('#filter-message').textContent='เบราว์เซอร์ไม่อนุญาตให้บันทึก';}});
 document.querySelector('#reset-filters').addEventListener('click',()=>{document.querySelector('#preset').value='';applyFilterState({});});
 document.querySelector('#page-prev').addEventListener('click',()=>{page--;render();});
@@ -274,11 +373,14 @@ function openAssetDetail(asset){
   document.querySelector('#detail-body').innerHTML=`
     <div class="detail-metrics">
       <div class="detail-metric"><small>ราคาล่าสุด</small><b>${Number.isFinite(asset.price)?money(asset.price,cur):'—'}</b></div>
-      <div class="detail-metric"><small>RSI (14)</small><b>${Number.isFinite(asset.rsi)?asset.rsi.toFixed(1):'—'}</b></div>
-      <div class="detail-metric"><small>คะแนนสัญญาณ</small><b>${asset.score??0} pts</b></div>
-      <div class="detail-metric"><small>EMA 20 / EMA 50</small><b>${Number.isFinite(asset.ema20)?money(asset.ema20,cur):'—'} / ${Number.isFinite(asset.ema50)?money(asset.ema50,cur):'—'}</b></div>
-      <div class="detail-metric"><small>High 20D (ห่าง)</small><b>${Number.isFinite(asset.high20)?money(asset.high20,cur):'—'} (${fmt(asset.breakoutDistance,'%')})</b></div>
+      <div class="detail-metric"><small>RSI (14) / W-RSI</small><b>${Number.isFinite(asset.rsi)?asset.rsi.toFixed(1):'—'} / ${Number.isFinite(asset.weeklyRsi)?asset.weeklyRsi.toFixed(1):'—'}</b></div>
+      <div class="detail-metric"><small>โซนสะสม DCA</small><b>${esc(asset.accumulationLabel||'—')}${Number.isFinite(asset.accumulationScore)?` (${asset.accumulationScore})`:''}</b></div>
+      <div class="detail-metric"><small>EMA 20 / 50 / 200</small><b>${Number.isFinite(asset.ema20)?money(asset.ema20,cur):'—'} / ${Number.isFinite(asset.ema50)?money(asset.ema50,cur):'—'} / ${Number.isFinite(asset.ema200)?money(asset.ema200,cur):'—'}</b></div>
+      <div class="detail-metric"><small>Mayer Multiple / vs EMA200</small><b>${Number.isFinite(asset.mayerMultiple)?asset.mayerMultiple.toFixed(2)+'×':'—'} (${fmt(asset.ema200Distance,'%')})</b></div>
       <div class="detail-metric"><small>RS20 / RS60 vs ${esc(asset.rsBenchmark||'ตลาด')}</small><b>${fmt(asset.relativeStrength20,' pp')} / ${fmt(asset.relativeStrength60,' pp')}</b></div>
+      ${Number.isFinite(asset.atr14)?`<div class="detail-metric"><small>ATR (14) / Stop (2×ATR)</small><b>${money(asset.atr14,cur)} / ${Number.isFinite(asset.suggestedStop)?money(asset.suggestedStop,cur):'—'}</b></div>`:''}
+      ${Number.isFinite(asset.high52w)?`<div class="detail-metric"><small>52W High (ห่าง)</small><b>${money(asset.high52w,cur)} (${fmt(asset.high52wDistance,'%')})</b></div>`:''}
+      ${(Number.isFinite(asset.trailingPE)||Number.isFinite(asset.dividendYield)||Number.isFinite(asset.roe))?`<div class="detail-metric"><small>พื้นฐาน (P/E · Div · ROE)</small><b>${Number.isFinite(asset.trailingPE)?asset.trailingPE.toFixed(1):'—'} · ${Number.isFinite(asset.dividendYield)?asset.dividendYield.toFixed(2)+'%':'—'} · ${Number.isFinite(asset.roe)?asset.roe.toFixed(1)+'%':'—'}</b></div>`:''}
     </div>
     ${checklistHtml}
     <div class="detail-actions">
@@ -287,10 +389,20 @@ function openAssetDetail(asset){
     </div>`;
   dialog.showModal?.();
 }
+document.querySelectorAll('.mode-btn[data-mode]').forEach(btn=>btn.addEventListener('click',()=>{
+  screenerMode=btn.dataset.mode==='swing'?'swing':'longterm';
+  try{localStorage.setItem('ms-screener-mode',screenerMode);}catch{}
+  sortBy='score';sortDir='desc';page=1;render();
+}));
+document.querySelectorAll('.sort-btn[data-sort]').forEach(btn=>btn.addEventListener('click',()=>{
+  const col=btn.dataset.sort;
+  if(sortBy===col){sortDir=sortDir==='desc'?'asc':'desc';}
+  else{sortBy=col;sortDir=col==='symbol'?'asc':'desc';}
+  page=1;render();
+}));
 document.querySelector('#close-detail-dialog')?.addEventListener('click',()=>document.querySelector('#asset-detail-dialog')?.close?.());
 document.querySelector('#export-watch').addEventListener('click',()=>{const blob=new Blob([JSON.stringify([...watchlist],null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='watchlist.json';a.click();URL.revokeObjectURL(url);});
 applyFilterState(stored('ms-filters',{}));
 const cryptoStatus=document.createElement('p');cryptoStatus.id='crypto-data-status';cryptoStatus.className='crypto-data-status';cryptoStatus.setAttribute('role','status');document.querySelector('.signals-guide').after(cryptoStatus);
-document.querySelector('thead th:nth-child(4)').textContent='หุ้น vs ปิดก่อนหน้า / Crypto 24h';
 globalThis.MarketUpdates?.start(refreshMarketData);
 refreshMarketData();

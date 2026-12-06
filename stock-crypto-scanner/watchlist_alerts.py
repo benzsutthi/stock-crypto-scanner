@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 import requests
 import yfinance as yf
+from line_client import broadcast_messages
 from technicals import analyze
 
 SITE = 'https://benzsutthi.github.io/stock-crypto-scanner'
@@ -25,24 +26,14 @@ def select_new(asset, state):
 def send_watchlist_broadcast(token, text, retry_scope):
     if len(text) > 4900:
         raise RuntimeError('Watchlist report exceeds LINE limit; reduce watchlist size.')
-    retry_key = str(uuid.uuid5(uuid.NAMESPACE_URL, f'{SITE}/watchlist/{retry_scope}'))
-    payload = {'messages': [{'type': 'text', 'text': text}]}
-    headers = {'Authorization': f'Bearer {token}', 'X-Line-Retry-Key': retry_key}
-    for attempt in range(3):
-        try:
-            response = requests.post('https://api.line.me/v2/bot/message/broadcast',
-                                     headers=headers, json=payload, timeout=30)
-            if response.status_code == 409 and response.headers.get('x-line-accepted-request-id'):
-                return
-            if isinstance(response.status_code, int) and response.status_code >= 500 and attempt < 2:
-                time.sleep(2 ** (attempt + 1))
-                continue
-            response.raise_for_status()
-            return
-        except (requests.Timeout, requests.ConnectionError):
-            if attempt == 2:
-                raise
-            time.sleep(2 ** (attempt + 1))
+    broadcast_messages(
+        token,
+        [{'type': 'text', 'text': text}],
+        f'watchlist/{retry_scope}',
+        site=SITE,
+        post_fn=requests.post,
+        sleep_fn=time.sleep,
+    )
 
 
 def main():

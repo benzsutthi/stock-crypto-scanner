@@ -76,6 +76,7 @@ function calculatePortfolio(holdings, options = {}) {
       costBase,
       valueBase,
       pnlBase,
+      targetPct: Number.isFinite(Number(h.targetPct)) && h.targetPct !== null && h.targetPct !== '' ? Number(h.targetPct) : null,
       color: PORTFOLIO_COLORS[idx % PORTFOLIO_COLORS.length],
     };
   }).filter(Boolean);
@@ -139,8 +140,7 @@ function parseGoogleSheetUrl(inputUrl) {
   const idMatch = raw.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
   if (!idMatch) throw new Error('ลิงก์ Google Sheets ไม่ถูกต้อง');
   const gidMatch = raw.match(/[?#&]gid=(\d+)/);
-  const defaultGid = idMatch[1] === '1XJjMCBopfrYrxYYQLa7AxXb6-vAFL3VnlcC7T9VxrD4' ? '146811986' : '0';
-  const gid = gidMatch ? gidMatch[1] : defaultGid;
+  const gid = gidMatch ? gidMatch[1] : '0';
   return `https://docs.google.com/spreadsheets/d/${idMatch[1]}/gviz/tq?tqx=out:csv&gid=${gid}`;
 }
 
@@ -184,7 +184,7 @@ function parseCsvRows(text) {
 
 function parseNum(val) {
   if (val === undefined || val === null || val === '') return NaN;
-  const n = Number(String(val).replace(/[,$\s฿]/g, ''));
+  const n = Number(String(val).replace(/[,$\s฿%]/g, ''));
   return Number.isFinite(n) ? n : NaN;
 }
 
@@ -200,6 +200,7 @@ function parsePortfolioCsv(csvText) {
     price: headers.findIndex((h) => h.includes('current price') || h === 'price'),
     valueThb: headers.findIndex((h) => h.includes('current value thb')),
     costThb: headers.findIndex((h) => h.includes('total invest costthb') || h.includes('costthb')),
+    targetPct: headers.findIndex((h) => h.includes('target')),
   };
   if (idx.ticker === -1 || idx.qty === -1 || idx.cost === -1) {
     throw new Error('ไม่พบคอลัมน์ Ticker, Shares/Units หรือ avg invest ในชีต');
@@ -221,6 +222,8 @@ function parsePortfolioCsv(csvText) {
     const sheetPrice = idx.price >= 0 ? parseNum(cols[idx.price]) : NaN;
     const valueThb = idx.valueThb >= 0 ? parseNum(cols[idx.valueThb]) : NaN;
     const costThb = idx.costThb >= 0 ? parseNum(cols[idx.costThb]) : NaN;
+    const rawTarget = idx.targetPct >= 0 ? parseNum(cols[idx.targetPct]) : NaN;
+    const targetPct = Number.isFinite(rawTarget) && rawTarget >= 0 && rawTarget <= 100 ? rawTarget : null;
 
     let market = 'Other';
     let currency = 'THB';
@@ -260,6 +263,7 @@ function parsePortfolioCsv(csvText) {
       cost,
       quantity,
       sheetPrice: Number.isFinite(sheetPrice) && sheetPrice > 0 ? sheetPrice : null,
+      targetPct,
     });
   }
 
@@ -270,9 +274,144 @@ function parsePortfolioCsv(csvText) {
   return { holdings: parsed, inferredUsdThbRate: usdThbRate };
 }
 
+const DCA_ZONE_MULTIPLIER = {
+  'deep-value': 1.35,
+  accumulate: 1.15,
+  fair: 1.0,
+  overheated: 0.6,
+};
+
+function calculateRebalancePlan(portfolioResult, options = {}) {
+  const items = portfolioResult?.items || [];
+  const groups = portfolioResult?.groups || [];
+  const totalValueBase = Number(portfolioResult?.totalValueBase) || 0;
+  const budget = Math.max(0, Number(options.budget) || 0);
+  const mode = options.mode === 'pure' ? 'pure' : 'smart';
+  const driftThreshold = Number.isFinite(options.driftThreshold) ? options.driftThreshold : 5;
+  const baseCurrency = options.baseCurrency === 'USD' ? 'USD' : 'THB';
+  const usdThbRate = Number.isFinite(options.usdThbRate) && options.usdThbRate > 0 ? options.usdThbRate : 34.5;
+  const groupTargets = options.groupTargets || {};
+  const assetTargets = options.assetTargets || {};
+  const zoneMap = options.zoneMap || {};
+
+  const groupPlans = groups.map((g) => {
+    const rawTarget = Number(groupTargets[g.key]);
+    const targetPct = Number.isFinite(rawTarget) && rawTarget >= 0 ? rawTarget : 0;
+    const driftPct = g.allocationPct - targetPct;
+    const status = Math.abs(driftPct) >= driftThreshold ? (driftPct > 0 ? 'over' : 'under') : 'ok';
+    return { ...g, targetPct, driftPct, status };
+  });
+
+  const groupItemCounts = {};
+  for (const item of items) {
+    const k = groupPlans.some((g) => g.key === item.market) ? item.market : 'Other';
+    groupItemCounts[k] = (groupItemCounts[k] || 0) + 1;
+  }
+
+  const projectedTotal = totalValueBase + budget;
+  const rows = items.map((item) => {
+    const key = `${item.market}:${item.symbol}`;
+    const normSym = item.market === 'Crypto' && item.symbol.endsWith('THB') && item.symbol.length > 3
+      ? item.symbol.slice(0, -3)
+      : item.symbol;
+    const zoneInfo = zoneMap[key] || zoneMap[`${item.market}:${normSym}`] || zoneMap[normSym] || null;
+    const explicit = Number(assetTargets[key]);
+    const sheetTarget = Number(item.targetPct);
+    const gKey = groupPlans.some((g) => g.key === item.market) ? item.market : 'Other';
+    const gTarget = Number(groupTargets[gKey]);
+    let effectiveTargetPct = 0;
+    let targetSource = 'group-equal';
+    if (Number.isFinite(explicit) && explicit >= 0 && assetTargets[key] !== '' && assetTargets[key] !== undefined && assetTargets[key] !== null) {
+      effectiveTargetPct = explicit;
+      targetSource = 'custom';
+    } else if (Number.isFinite(sheetTarget) && sheetTarget >= 0 && item.targetPct !== null && item.targetPct !== undefined) {
+      effectiveTargetPct = sheetTarget;
+      targetSource = 'sheet';
+    } else if (Number.isFinite(gTarget) && gTarget > 0 && groupItemCounts[gKey] > 0) {
+      effectiveTargetPct = gTarget / groupItemCounts[gKey];
+      targetSource = 'group-equal';
+    }
+
+    const driftPct = item.allocationPct - effectiveTargetPct;
+    const status = Math.abs(driftPct) >= driftThreshold ? (driftPct > 0 ? 'over' : 'under') : 'ok';
+    const targetValueAfter = projectedTotal * (effectiveTargetPct / 100);
+    const gapBase = Math.max(0, targetValueAfter - item.valueBase);
+    const zone = zoneInfo?.accumulationZone || null;
+    const multiplier = mode === 'smart' && zone ? (DCA_ZONE_MULTIPLIER[zone] || 1.0) : 1.0;
+
+    return {
+      ...item,
+      key,
+      effectiveTargetPct,
+      targetSource,
+      driftPct,
+      status,
+      gapBase,
+      zone,
+      zoneLabel: zoneInfo?.accumulationLabel || null,
+      mayerMultiple: zoneInfo?.mayerMultiple ?? null,
+      multiplier,
+      weight: gapBase * multiplier,
+    };
+  });
+
+  let weightSum = rows.reduce((s, r) => s + r.weight, 0);
+  const fallbackByTarget = weightSum <= 0 && budget > 0;
+  if (fallbackByTarget) {
+    for (const r of rows) {
+      r.weight = r.effectiveTargetPct * r.multiplier;
+    }
+    weightSum = rows.reduce((s, r) => s + r.weight, 0);
+  }
+
+  const recommendations = rows.map((r) => {
+    const buyBase = budget > 0 && weightSum > 0 ? (budget * r.weight) / weightSum : 0;
+    const buyNative = toBaseCurrency(buyBase, baseCurrency, r.currency, usdThbRate);
+    const unitPrice = r.marketPrice || r.cost;
+    const buyUnits = unitPrice > 0 && buyNative > 0 ? buyNative / unitPrice : 0;
+    const newAllocPct = projectedTotal > 0 ? ((r.valueBase + buyBase) / projectedTotal) * 100 : 0;
+    return {
+      ...r,
+      buyBase,
+      buyNative,
+      buyUnits,
+      newAllocPct,
+    };
+  }).sort((a, b) => b.buyBase - a.buyBase || a.driftPct - b.driftPct);
+
+  const alerts = [
+    ...groupPlans.filter((g) => g.status !== 'ok').map((g) => ({
+      scope: 'group',
+      label: g.label,
+      actualPct: g.allocationPct,
+      targetPct: g.targetPct,
+      driftPct: g.driftPct,
+      status: g.status,
+    })),
+    ...recommendations.filter((r) => r.status !== 'ok' && r.effectiveTargetPct > 0).map((r) => ({
+      scope: 'asset',
+      label: r.symbol,
+      actualPct: r.allocationPct,
+      targetPct: r.effectiveTargetPct,
+      driftPct: r.driftPct,
+      status: r.status,
+    })),
+  ];
+
+  return {
+    budget,
+    mode,
+    groupTargetSum: groupPlans.reduce((s, g) => s + g.targetPct, 0),
+    groupPlans,
+    recommendations,
+    alerts,
+  };
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     calculatePortfolio,
+    calculateRebalancePlan,
     validateHoldingInput,
     toBaseCurrency,
     parseGoogleSheetUrl,
@@ -446,16 +585,147 @@ if (typeof document !== 'undefined') {
         <td class="align-right pct-cell"><b>${item.allocationPct.toFixed(2)}%</b><div class="pct-bar-track"><div class="pct-bar-fill" style="width:${Math.min(100, item.allocationPct).toFixed(2)}%;background:${item.color}"></div></div></td>
       </tr>`;
     }).join('');
+
+    renderDcaPlanner(result);
   }
+
+  const DCA_CONFIG_KEY = 'ms-portfolio-dca-config';
+  let dcaConfig = loadJson(DCA_CONFIG_KEY, {
+    budget: 10000,
+    mode: 'smart',
+    groupTargets: { Crypto: 30, US: 40, Thai: 20, Other: 10 },
+    assetTargets: {},
+  });
+  let zoneMap = {};
+
+  function renderDcaPlanner(result) {
+    const tbody = document.querySelector('#dca-plan-rows');
+    const alertsBox = document.querySelector('#dca-drift-alerts');
+    const sumPill = document.querySelector('#dca-group-sum');
+    const curPill = document.querySelector('#dca-budget-currency');
+    if (!tbody) return;
+
+    const plan = calculateRebalancePlan(result, {
+      budget: dcaConfig.budget,
+      mode: dcaConfig.mode,
+      groupTargets: dcaConfig.groupTargets,
+      assetTargets: dcaConfig.assetTargets,
+      zoneMap,
+      baseCurrency: settings.baseCurrency,
+      usdThbRate: settings.usdThbRate,
+      driftThreshold: 5,
+    });
+
+    if (curPill) curPill.textContent = settings.baseCurrency;
+    if (sumPill) {
+      const totalG = Object.values(dcaConfig.groupTargets || {}).reduce((s, v) => s + (Number(v) || 0), 0);
+      sumPill.textContent = `รวม ${totalG.toFixed(0)}%`;
+      sumPill.classList.toggle('warn', Math.abs(totalG - 100) > 0.5);
+    }
+
+    if (alertsBox) {
+      if (plan.alerts.length) {
+        alertsBox.hidden = false;
+        alertsBox.innerHTML = `<strong>⚠ Drift Alert (±5%):</strong> ` + plan.alerts.slice(0, 6).map((a) => {
+          const sign = a.driftPct > 0 ? '+' : '';
+          const tag = a.scope === 'group' ? 'กลุ่ม' : 'สินทรัพย์';
+          return `<span class="drift-alert-chip ${a.status}">${tag} ${esc(a.label)} ${a.actualPct.toFixed(1)}% vs เป้า ${a.targetPct.toFixed(1)}% (${sign}${a.driftPct.toFixed(1)}%)</span>`;
+        }).join('');
+      } else {
+        alertsBox.hidden = true;
+        alertsBox.innerHTML = '';
+      }
+    }
+
+    if (!plan.recommendations.length) {
+      tbody.innerHTML = '<tr><td colspan="7" class="loading-row">ซิงก์พอร์ตจาก Google Sheets เพื่อคำนวณแผน Smart DCA</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = plan.recommendations.map((r) => {
+      const zoneHtml = r.zone
+        ? `<span class="zone-badge ${esc(r.zone)}">${esc(r.zoneLabel || r.zone)}</span>${r.mode !== 'pure' && r.multiplier !== 1 ? `<small class="signal-empty">×${r.multiplier.toFixed(2)}</small>` : ''}`
+        : '<span class="signal-empty">ไม่มีข้อมูลโซน</span>';
+      const driftSign = r.driftPct >= 0 ? '+' : '';
+      const driftClass = r.status === 'over' ? 'change-down' : r.status === 'under' ? 'change-up' : 'signal-empty';
+      const buyCell = r.buyBase > 0
+        ? `<span class="dca-buy-amt">${fmtMoney(r.buyBase, settings.baseCurrency)}</span>${r.currency !== settings.baseCurrency ? `<small class="signal-empty">${fmtMoney(r.buyNative, r.currency)}</small>` : ''}${r.buyUnits > 0 ? `<small class="signal-empty">≈ ${fmtQty(r.buyUnits)} หน่วย</small>` : ''}`
+        : '<span class="signal-empty">— (เกินเป้าแล้ว)</span>';
+      const targetVal = dcaConfig.assetTargets?.[r.key] ?? (r.targetSource === 'sheet' ? r.effectiveTargetPct : '');
+      const unitPrice = r.marketPrice || r.cost;
+      const cpParams = new URLSearchParams({
+        symbol: r.symbol,
+        currency: r.currency,
+        oldPrice: String(r.cost),
+        oldQty: String(r.quantity),
+        ...(unitPrice > 0 ? { newPrice: String(unitPrice) } : {}),
+        ...(r.buyUnits > 0 ? { newQty: String(Number(r.buyUnits.toFixed(6))) } : {}),
+      });
+      const simBtn = r.buyUnits > 0
+        ? `<a class="costpilot-sim-btn" href="average-cost.html?${cpParams.toString()}">จำลอง CostPilot →</a>`
+        : '<span class="signal-empty">—</span>';
+
+      return `<tr>
+        <td><span class="asset-name">${esc(r.symbol)}</span><small class="signal-empty">${esc(GROUP_META[r.market]?.label || r.market)}</small></td>
+        <td>${zoneHtml}</td>
+        <td class="align-right">${r.allocationPct.toFixed(1)}%</td>
+        <td class="align-right"><input type="number" class="dca-target-input" data-asset-target="${esc(r.key)}" min="0" max="100" step="0.5" value="${targetVal === '' ? '' : Number(targetVal).toFixed(1)}" placeholder="${r.effectiveTargetPct.toFixed(1)}"></td>
+        <td class="align-right"><span class="${driftClass}">${driftSign}${r.driftPct.toFixed(1)}%</span></td>
+        <td class="align-right">${buyCell}</td>
+        <td class="align-right">${simBtn}</td>
+      </tr>`;
+    }).join('');
+  }
+
+  const dcaBudgetInput = document.querySelector('#dca-budget');
+  const dcaModeSelect = document.querySelector('#dca-mode');
+  if (dcaBudgetInput) dcaBudgetInput.value = dcaConfig.budget ?? 10000;
+  if (dcaModeSelect) dcaModeSelect.value = dcaConfig.mode || 'smart';
+  for (const gKey of ['Crypto', 'US', 'Thai', 'Other']) {
+    const inp = document.querySelector(`#target-group-${gKey}`);
+    if (inp) {
+      inp.value = dcaConfig.groupTargets?.[gKey] ?? 0;
+      inp.addEventListener('input', () => {
+        dcaConfig.groupTargets = { ...(dcaConfig.groupTargets || {}), [gKey]: Math.max(0, Number(inp.value) || 0) };
+        saveJson(DCA_CONFIG_KEY, dcaConfig);
+        renderPortfolio();
+      });
+    }
+  }
+  dcaBudgetInput?.addEventListener('input', () => {
+    dcaConfig.budget = Math.max(0, Number(dcaBudgetInput.value) || 0);
+    saveJson(DCA_CONFIG_KEY, dcaConfig);
+    renderPortfolio();
+  });
+  dcaModeSelect?.addEventListener('change', () => {
+    dcaConfig.mode = dcaModeSelect.value === 'pure' ? 'pure' : 'smart';
+    saveJson(DCA_CONFIG_KEY, dcaConfig);
+    renderPortfolio();
+  });
+  document.querySelector('#dca-plan-rows')?.addEventListener('change', (e) => {
+    const inp = e.target.closest('[data-asset-target]');
+    if (!inp) return;
+    const key = inp.dataset.assetTarget;
+    const raw = inp.value.trim();
+    const next = { ...(dcaConfig.assetTargets || {}) };
+    if (raw === '') delete next[key];
+    else next[key] = Math.max(0, Math.min(100, Number(raw) || 0));
+    dcaConfig.assetTargets = next;
+    saveJson(DCA_CONFIG_KEY, dcaConfig);
+    renderPortfolio();
+  });
 
   async function loadMarketPrices() {
     const status = document.querySelector('#price-sync-status');
+    let liveFxNote = '';
     try {
-      const [stocksRes, cryptoRes] = await Promise.allSettled([
+      const [stocksRes, cryptoRes, indicesRes] = await Promise.allSettled([
         fetch(`data/stocks.json?updated=${Date.now()}`, { cache: 'no-store' }),
         fetch(`data/crypto.json?updated=${Date.now()}`, { cache: 'no-store' }),
+        fetch(`data/indices.json?updated=${Date.now()}`, { cache: 'no-store' }),
       ]);
       const nextMap = {};
+      const nextZones = {};
       for (const res of [stocksRes, cryptoRes]) {
         if (res.status === 'fulfilled' && res.value.ok) {
           const snap = await res.value.json();
@@ -466,11 +736,32 @@ if (typeof document !== 'undefined') {
               nextMap[key] = { price: a.price, name: a.name, currency: cur };
               if (!nextMap[a.symbol]) nextMap[a.symbol] = nextMap[key];
             }
+            if (a.accumulationZone) {
+              const z = {
+                accumulationZone: a.accumulationZone,
+                accumulationLabel: a.accumulationLabel,
+                accumulationScore: a.accumulationScore,
+                mayerMultiple: a.mayerMultiple,
+              };
+              nextZones[key] = z;
+              if (!nextZones[a.symbol]) nextZones[a.symbol] = z;
+            }
           }
         }
       }
+      if (indicesRes.status === 'fulfilled' && indicesRes.value.ok) {
+        const idxSnap = await indicesRes.value.json();
+        const fxRate = Number(idxSnap?.fx?.USDTHB?.rate);
+        if (Number.isFinite(fxRate) && fxRate > 15 && fxRate < 80) {
+          settings.usdThbRate = Number(fxRate.toFixed(2));
+          if (rateInput) rateInput.value = settings.usdThbRate;
+          saveJson(SETTINGS_KEY, settings);
+          liveFxNote = ` · USD/THB ${settings.usdThbRate.toFixed(2)}`;
+        }
+      }
       priceMap = nextMap;
-      if (status) status.textContent = `ซิงก์ราคาตลาดแล้ว (${Object.keys(nextMap).length} รายการ)`;
+      zoneMap = nextZones;
+      if (status) status.textContent = `ซิงก์ราคาตลาดแล้ว (${Object.keys(nextMap).length} รายการ${liveFxNote})`;
     } catch {
       if (status) status.textContent = 'โหมดออฟไลน์ · ใช้ต้นทุนคำนวณสัดส่วน';
     }
@@ -539,11 +830,10 @@ if (typeof document !== 'undefined') {
   const syncSheetBtn = document.querySelector('#sync-gsheet');
   const sheetAutoCheck = document.querySelector('#gsheet-auto');
   const sheetIntervalSelect = document.querySelector('#gsheet-interval');
-  const DEFAULT_SHEET_URL = 'https://docs.google.com/spreadsheets/d/1XJjMCBopfrYrxYYQLa7AxXb6-vAFL3VnlcC7T9VxrD4/edit?gid=146811986#gid=146811986';
 
   if (sheetUrlInput) {
     const savedUrl = loadJson(SHEET_URL_KEY, '');
-    sheetUrlInput.value = savedUrl || DEFAULT_SHEET_URL;
+    sheetUrlInput.value = savedUrl || '';
   }
   if (sheetAutoCheck) sheetAutoCheck.checked = Boolean(sheetConfig.enabled);
   if (sheetIntervalSelect) sheetIntervalSelect.value = String(sheetConfig.intervalMs || 300000);

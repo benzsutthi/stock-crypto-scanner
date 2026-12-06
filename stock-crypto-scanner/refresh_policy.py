@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 
 from market_holidays import is_trading_day
 
-ANALYSIS_VERSION = 'confirmed-quality-rs-v1'
+ANALYSIS_VERSION = 'confirmed-quality-rs-dca-v3'
 
 
 def read_previous(path):

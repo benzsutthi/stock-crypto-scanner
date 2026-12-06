@@ -148,16 +148,45 @@ def compose_bitcoin(info, intraday, quote=None, technical=None):
     return base
 
 
+def compose_fx(info, daily=None, symbol='USDTHB=X', pair='USDTHB'):
+    info = info or {}
+    daily = daily if daily is not None else pd.DataFrame()
+    rate = positive(info.get('regularMarketPrice'))
+    quote_time = source_time(info.get('regularMarketTime'), 'UTC')
+    if (rate is None or not 15 < rate < 80) and not daily.empty and 'Close' in daily:
+        closes = pd.to_numeric(daily.Close, errors='coerce').dropna()
+        if not closes.empty:
+            candidate = positive(closes.iloc[-1])
+            if candidate and 15 < candidate < 80:
+                rate = candidate
+                quote_time = source_time(daily.index[-1], 'UTC')
+    if rate is None or not 15 < rate < 80:
+        raise ValueError(f'{pair} FX rate unavailable')
+    return dict(
+        pair=pair,
+        symbol=symbol,
+        rate=round(rate, 4),
+        quoteAt=quote_time.isoformat() if quote_time else None,
+        source=f'Yahoo Finance ({symbol})',
+    )
+
+
 def read_previous(path, key='SET'):
     try:
         data = json.loads(path.read_text(encoding='utf-8')) if path else {}
-        return (data.get('bitcoin') if key == 'BTC' else data.get('indices', {}).get(key)) if isinstance(data, dict) else None
+        if not isinstance(data, dict):
+            return None
+        if key == 'BTC':
+            return data.get('bitcoin')
+        if key == 'USDTHB':
+            return data.get('fx', {}).get('USDTHB')
+        return data.get('indices', {}).get(key)
     except (OSError, ValueError, TypeError):
         return None
 
 
 def build_snapshot(output, previous_path=None, crypto_path=None):
-    previous = {key:read_previous(previous_path,key) for key in ('SET','SP500','BTC')}
+    previous = {key:read_previous(previous_path,key) for key in ('SET','SP500','BTC','USDTHB')}
     technical = None
     if crypto_path:
         try:
@@ -168,7 +197,7 @@ def build_snapshot(output, previous_path=None, crypto_path=None):
         except (OSError, ValueError, TypeError):
             pass
     published_checked = False
-    result = dict(generatedAt=datetime.now(timezone.utc).isoformat(), refreshMinutes=30, indices={})
+    result = dict(generatedAt=datetime.now(timezone.utc).isoformat(), refreshMinutes=30, indices={}, fx={})
     for key, symbol, name, zone in [('SET','^SET.BK','SET Index','Asia/Bangkok'),('SP500','^GSPC','S&P 500','America/New_York'),('BTC','BTC-USD','Bitcoin','UTC')]:
         try:
             ticker = yf.Ticker(symbol)
@@ -198,7 +227,12 @@ def build_snapshot(output, previous_path=None, crypto_path=None):
                     response.raise_for_status()
                     data = response.json()
                     for item in previous:
-                        previous[item] = previous[item] or (data.get('bitcoin') if item == 'BTC' else data.get('indices',{}).get(item))
+                        if item == 'BTC':
+                            previous[item] = previous[item] or data.get('bitcoin')
+                        elif item == 'USDTHB':
+                            previous[item] = previous[item] or data.get('fx', {}).get('USDTHB')
+                        else:
+                            previous[item] = previous[item] or data.get('indices',{}).get(item)
                 except (requests.RequestException, ValueError, TypeError):
                     pass
             overview = dict(previous[key],updateError=f'Keeping previous {name} quote') if previous[key] else None
@@ -208,6 +242,22 @@ def build_snapshot(output, previous_path=None, crypto_path=None):
         else:
             result['indices'][key] = overview
         print(f"{name} overview: {overview['value'] if overview else 'unavailable'}")
+    try:
+        fx_ticker = yf.Ticker('USDTHB=X')
+        try:
+            fx_info = fx_ticker.get_info() or {}
+        except Exception:
+            fx_info = {}
+        fx_daily = pd.DataFrame()
+        if positive(fx_info.get('regularMarketPrice')) is None:
+            try:
+                fx_daily = fx_ticker.history(period='5d', interval='1d', auto_adjust=False, timeout=20)
+            except Exception:
+                pass
+        result['fx']['USDTHB'] = compose_fx(fx_info, fx_daily)
+    except Exception as error:
+        result['fx']['USDTHB'] = dict(previous['USDTHB'], updateError='Keeping previous USD/THB rate') if previous['USDTHB'] else None
+        print(f'USD/THB FX unavailable: {error}')
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(result, ensure_ascii=False, allow_nan=False), encoding='utf-8')
     return result

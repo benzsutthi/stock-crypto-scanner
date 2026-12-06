@@ -17,4 +17,7 @@ assert.equal(context.earlyFresh({...crypto,market:'Thai',priceDate:'2026-10-01'}
 assert.equal(context.earlyFresh({...crypto,snapshotAt:'invalid'},now),false);
 assert.equal(context.earlyFresh({...crypto,quoteUpdatedAt:'2026-10-01T09:00:00Z'},now),false);
 assert.equal(context.earlyFresh({market:'US',earlyCycle:true,priceDate:'2026-10-02',snapshotAt:'2026-10-04T11:00:00Z'},new Date('2026-10-04T12:00:00Z')),true);
-console.log('Early-cycle freshness: UTC, market zones, weekends, stale cache and invalid timestamps passed');
+// Holiday-aware backend historyTarget overrides weekend-only fallback
+assert.equal(context.earlyFresh({market:'Thai',earlyCycle:true,priceDate:'2026-04-10',historyTarget:'2026-04-10',snapshotAt:'2026-04-14T11:00:00Z'},new Date('2026-04-14T12:00:00Z')),true);
+assert.equal(context.earlyFresh({market:'Thai',earlyCycle:true,priceDate:'2026-04-09',historyTarget:'2026-04-10',snapshotAt:'2026-04-14T11:00:00Z'},new Date('2026-04-14T12:00:00Z')),false);
+console.log('Early-cycle freshness: UTC, market zones, weekends, holidays, stale cache and invalid timestamps passed');

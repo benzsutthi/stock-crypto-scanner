@@ -92,6 +92,29 @@ class MarketHistoryTest(unittest.TestCase):
             self.assertEqual(cached['signals'], [])
             ticker.assert_called_once_with('BBB')
 
+    def test_fundamentals_extraction_and_cache_ttl(self):
+        from build_market_data import extract_fundamentals, fundamentals_fresh
+        data = extract_fundamentals({
+            'trailingPE': 18.456,
+            'forwardPE': 15.2,
+            'trailingAnnualDividendYield': 0.0425,
+            'returnOnEquity': 0.215,
+            'marketCap': 125000000000,
+            'sector': 'Technology',
+        })
+        self.assertEqual(data['trailingPE'], 18.46)
+        self.assertEqual(data['forwardPE'], 15.2)
+        self.assertEqual(data['dividendYield'], 4.25)
+        self.assertEqual(data['roe'], 21.5)
+        self.assertEqual(data['marketCap'], 125000000000)
+        self.assertEqual(data['sector'], 'Technology')
+
+        from datetime import timezone
+        now = datetime(2026, 10, 5, 12, 0, tzinfo=timezone.utc)
+        self.assertTrue(fundamentals_fresh({'fundamentalsCheckedAt': '2026-10-03T12:00:00+00:00'}, now))
+        self.assertFalse(fundamentals_fresh({'fundamentalsCheckedAt': '2026-10-01T12:00:00+00:00'}, now))
+        self.assertFalse(fundamentals_fresh({}, now))
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -88,10 +88,102 @@ def analyze(frame, volume_basis='base'):
     early_cycle = all(conditions.values())
     if early_cycle:
         add('early-cycle', 'ต้นรอบ · ฐานแน่นและเริ่มกลับตัว', 0)
+    atr14 = atr_pct = suggested_stop = None
+    if 'Low' in frame and 'High' in frame:
+        highs = frame.High.tolist()
+        lows = frame.Low.tolist()
+        trs = [
+            max(highs[i] - lows[i], abs(highs[i] - closes[i - 1]), abs(lows[i] - closes[i - 1]))
+            for i in range(1, len(closes))
+        ]
+        if len(trs) >= 14:
+            atr = sum(trs[:14]) / 14
+            for tr in trs[14:]:
+                atr = (atr * 13 + tr) / 14
+            decimals = 6 if closes[-1] < 1 else 2
+            atr14 = round(float(atr), decimals)
+            atr_pct = round(float(atr / closes[-1] * 100), 2) if closes[-1] > 0 else None
+            stop_val = closes[-1] - 2 * atr
+            suggested_stop = round(float(stop_val), decimals) if stop_val > 0 else None
+    high52w = float(frame.High.max()) if 'High' in frame and not frame.High.empty else None
+    low52w = float(frame.Low.min()) if 'Low' in frame and not frame.Low.empty else float(min(closes))
+    high52w_dist = round((closes[-1] / high52w - 1) * 100, 2) if high52w and high52w > 0 else None
+    range52w_pos = (
+        round(max(0.0, min(1.0, (closes[-1] - low52w) / (high52w - low52w))), 3)
+        if high52w and low52w is not None and high52w > low52w else None
+    )
+
+    ema200_series = ema(closes, 200)
+    e200 = ema200_series[-1] if ema200_series else None
+    ema200_dist = round((closes[-1] / e200 - 1) * 100, 2) if e200 and e200 > 0 else None
+    mayer_multiple = round(closes[-1] / e200, 3) if e200 and e200 > 0 else None
+
+    weekly_rsi = None
+    try:
+        if hasattr(frame.index, 'tz') or str(getattr(frame.index, 'dtype', '')).startswith('datetime64'):
+            weekly_closes = frame.Close.resample('W-FRI').last().dropna().tolist()
+            if len(weekly_closes) >= 15:
+                wg = sum(max(weekly_closes[i] - weekly_closes[i - 1], 0) for i in range(1, 15)) / 14
+                wl = sum(max(weekly_closes[i - 1] - weekly_closes[i], 0) for i in range(1, 15)) / 14
+                for i in range(15, len(weekly_closes)):
+                    wg = (wg * 13 + max(weekly_closes[i] - weekly_closes[i - 1], 0)) / 14
+                    wl = (wl * 13 + max(weekly_closes[i - 1] - weekly_closes[i], 0)) / 14
+                weekly_rsi = round(50 if wg == wl == 0 else 100 if wl == 0 else 100 - 100 / (1 + wg / wl), 1)
+    except Exception:
+        weekly_rsi = None
+
+    # Long-term Accumulation Zone score (0-100): higher = deeper value / better DCA zone.
+    dca_score = 50
+    if mayer_multiple is not None:
+        if mayer_multiple <= 0.85:
+            dca_score += 25
+        elif mayer_multiple <= 0.98:
+            dca_score += 15
+        elif mayer_multiple <= 1.08:
+            dca_score += 5
+        elif mayer_multiple >= 1.80:
+            dca_score -= 25
+        elif mayer_multiple > 1.25:
+            dca_score -= 15
+        else:
+            dca_score -= 5
+    if high52w_dist is not None:
+        if high52w_dist <= -30:
+            dca_score += 20
+        elif high52w_dist <= -15:
+            dca_score += 12
+        elif high52w_dist <= -5:
+            dca_score += 4
+        elif high52w_dist > -2:
+            dca_score -= 8
+    ref_rsi = weekly_rsi if weekly_rsi is not None else rsi
+    if ref_rsi < 35:
+        dca_score += 15
+    elif ref_rsi <= 48:
+        dca_score += 8
+    elif ref_rsi > 75:
+        dca_score -= 20
+    elif ref_rsi >= 65:
+        dca_score -= 10
+    dca_score = max(0, min(100, int(round(dca_score))))
+    if dca_score >= 75:
+        acc_zone, acc_label = 'deep-value', 'สะสมเข้มข้น · Deep Value'
+    elif dca_score >= 58:
+        acc_zone, acc_label = 'accumulate', 'ทยอยสะสม · Accumulate'
+    elif dca_score >= 38:
+        acc_zone, acc_label = 'fair', 'DCA ปกติ · Fair'
+    else:
+        acc_zone, acc_label = 'overheated', 'ชะลอ/ร้อนแรง · Overheated'
+
     return dict(price=float(closes[-1]), change=round((closes[-1]/closes[-2]-1)*100, 2),
-                rsi=round(rsi, 1), volumeRatio=round(ratio, 2), ema20=e20, ema50=e50,
+                rsi=round(rsi, 1), weeklyRsi=weekly_rsi, volumeRatio=round(ratio, 2),
+                ema20=e20, ema50=e50, ema200=e200, ema200Distance=ema200_dist,
+                mayerMultiple=mayer_multiple,
                 high20=high, breakoutDistance=round((closes[-1]/high-1)*100, 2),
                 signals=labels, score=score, earlyCycle=early_cycle, earlyScore=early_score,
                 earlyConditions=conditions, baseWidth=round(base_width, 2) if base_width is not None else None,
                 ema20Distance=round(extension, 2), closeLocation=close_location,
-                strongClose=strong_close, avgTurnover20=turnover, liquidityBasis=liquidity_basis)
+                strongClose=strong_close, avgTurnover20=turnover, liquidityBasis=liquidity_basis,
+                atr14=atr14, atrPct=atr_pct, suggestedStop=suggested_stop,
+                high52w=high52w, low52w=low52w, high52wDistance=high52w_dist, range52wPos=range52w_pos,
+                accumulationScore=dca_score, accumulationZone=acc_zone, accumulationLabel=acc_label)

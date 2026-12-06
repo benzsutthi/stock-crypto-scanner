@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from portfolio_report import (
+    already_sent_today,
     build_portfolio_flex,
     check_or_wait_schedule_time,
     parse_portfolio_csv,
@@ -16,9 +17,21 @@ from portfolio_report import (
 class PortfolioReportTest(unittest.TestCase):
     def test_parse_sheet_csv_url_handles_drivesdk_and_gid(self):
         self.assertEqual(
-            parse_sheet_csv_url('https://docs.google.com/spreadsheets/d/1XJjMCBopfrYrxYYQLa7AxXb6-vAFL3VnlcC7T9VxrD4/edit?usp=drivesdk'),
-            'https://docs.google.com/spreadsheets/d/1XJjMCBopfrYrxYYQLa7AxXb6-vAFL3VnlcC7T9VxrD4/gviz/tq?tqx=out:csv&gid=146811986',
+            parse_sheet_csv_url('https://docs.google.com/spreadsheets/d/SAMPLE_SHEET_ID_123/edit?gid=987654#gid=987654'),
+            'https://docs.google.com/spreadsheets/d/SAMPLE_SHEET_ID_123/gviz/tq?tqx=out:csv&gid=987654',
         )
+        self.assertEqual(
+            parse_sheet_csv_url('https://docs.google.com/spreadsheets/d/SAMPLE_SHEET_ID_123/edit?usp=drivesdk'),
+            'https://docs.google.com/spreadsheets/d/SAMPLE_SHEET_ID_123/gviz/tq?tqx=out:csv&gid=0',
+        )
+
+    def test_already_sent_today_detects_sent_date(self):
+        with tempfile.TemporaryDirectory() as d:
+            state = Path(d) / 'state.json'
+            self.assertFalse(already_sent_today(state, '2026-11-24'))
+            state.write_text('{"sentDate": "2026-11-24"}', encoding='utf-8')
+            self.assertTrue(already_sent_today(state, '2026-11-24'))
+            self.assertFalse(already_sent_today(state, '2026-11-25'))
 
     def test_parse_portfolio_csv_and_build_flex(self):
         sample = '\n'.join([

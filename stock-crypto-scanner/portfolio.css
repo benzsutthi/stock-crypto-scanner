@@ -501,3 +501,150 @@
     grid-template-columns: 1fr;
   }
 }
+
+.dca-drift-alerts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  background: rgba(251, 191, 36, 0.08);
+  font-size: 12px;
+}
+
+.drift-alert-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  font-weight: 600;
+}
+
+.drift-alert-chip.over {
+  color: #ffb86e;
+  background: rgba(251, 146, 60, 0.16);
+}
+
+.drift-alert-chip.under {
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.dca-controls-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.dca-tier1-box,
+.dca-budget-box {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px;
+}
+
+.dca-box-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  font-size: 13px;
+}
+
+.dca-sum-pill {
+  font: 700 11px Manrope, sans-serif;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(168, 240, 95, 0.14);
+  color: var(--lime);
+  border: 1px solid rgba(168, 240, 95, 0.35);
+}
+
+.dca-sum-pill.warn {
+  background: rgba(251, 191, 36, 0.14);
+  color: #fcd34d;
+  border-color: rgba(251, 191, 36, 0.4);
+}
+
+.dca-group-inputs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.dca-budget-inputs {
+  display: grid;
+  grid-template-columns: 1fr 1.3fr;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.dca-group-inputs label,
+.dca-budget-inputs label {
+  display: grid;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.dca-group-inputs input,
+.dca-budget-inputs input,
+.dca-budget-inputs select,
+.dca-target-input {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 7px 9px;
+  font-size: 13px;
+  width: 100%;
+}
+
+.dca-target-input {
+  width: 68px;
+  text-align: right;
+  padding: 4px 6px;
+  font-size: 12px;
+}
+
+.dca-table-wrap {
+  margin-top: 8px;
+}
+
+.dca-buy-amt {
+  color: var(--lime);
+  font-weight: 700;
+}
+
+.costpilot-sim-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: rgba(168, 240, 95, 0.12);
+  color: var(--lime);
+  border: 1px solid rgba(168, 240, 95, 0.35);
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.costpilot-sim-btn:hover {
+  background: rgba(168, 240, 95, 0.22);
+}
+
+@media (max-width: 900px) {
+  .dca-controls-grid,
+  .dca-budget-inputs {
+    grid-template-columns: 1fr;
+  }
+}
+

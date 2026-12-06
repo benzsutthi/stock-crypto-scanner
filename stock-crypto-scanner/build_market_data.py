@@ -1,6 +1,7 @@
 """Build a daily stock quote/technical snapshot consumed by the static screener."""
 import argparse
 import json
+import math
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
@@ -17,6 +18,70 @@ from market_history import clean_history
 from quality_metrics import return_history, attach_quality
 from benchmarks import fetch_benchmark
 from market_holidays import is_trading_day
+
+FUNDAMENTALS_TTL = timedelta(hours=72)
+FUNDAMENTAL_KEYS = ('trailingPE', 'forwardPE', 'dividendYield', 'roe', 'marketCap', 'sector', 'fundamentalsCheckedAt')
+
+
+def _finite_num(value):
+    try:
+        if isinstance(value, bool) or value is None:
+            return None
+        num = float(value)
+        return num if math.isfinite(num) else None
+    except (ValueError, TypeError):
+        return None
+
+
+def extract_fundamentals(info) -> dict:
+    if not isinstance(info, dict):
+        return {}
+    out = {}
+    tpe = _finite_num(info.get('trailingPE'))
+    if tpe is not None and 0 < tpe < 1000:
+        out['trailingPE'] = round(tpe, 2)
+    fpe = _finite_num(info.get('forwardPE'))
+    if fpe is not None and 0 < fpe < 1000:
+        out['forwardPE'] = round(fpe, 2)
+    # Prefer trailingAnnualDividendYield (consistently decimal e.g. 0.032 -> 3.2%)
+    raw_div = _finite_num(info.get('trailingAnnualDividendYield'))
+    if raw_div is not None and 0 < raw_div <= 0.35:
+        out['dividendYield'] = round(raw_div * 100, 2)
+    else:
+        dy = _finite_num(info.get('dividendYield'))
+        if dy is not None and 0 < dy <= 0.35:
+            out['dividendYield'] = round(dy * 100, 2)
+        elif dy is not None and 0.35 < dy <= 35:
+            out['dividendYield'] = round(dy, 2)
+    roe = _finite_num(info.get('returnOnEquity'))
+    if roe is not None and -2.0 <= roe <= 5.0:
+        out['roe'] = round(roe * 100, 2)
+    mcap = _finite_num(info.get('marketCap'))
+    if mcap is not None and mcap > 0:
+        out['marketCap'] = round(mcap, 0)
+    sector = info.get('sector')
+    if isinstance(sector, str) and sector.strip():
+        out['sector'] = sector.strip()
+    return out
+
+
+def fundamentals_fresh(asset, now_utc) -> bool:
+    if not isinstance(asset, dict) or not asset.get('fundamentalsCheckedAt'):
+        return False
+    try:
+        checked = datetime.fromisoformat(asset['fundamentalsCheckedAt'].replace('Z', '+00:00'))
+        age = now_utc - checked
+        return timedelta(0) <= age < FUNDAMENTALS_TTL
+    except (ValueError, TypeError, AttributeError):
+        return False
+
+
+def fetch_fundamentals(symbol: str) -> dict:
+    try:
+        info = yf.Ticker(symbol).get_info()
+        return extract_fundamentals(info)
+    except Exception:
+        return {}
 
 
 def confirmed_stock(frame, market, now=None):
@@ -52,7 +117,7 @@ def extract_ticker_frame(downloaded: pd.DataFrame, symbol: str) -> pd.DataFrame:
     return downloaded
 
 
-def build_snapshot(output: Path, previous_path=None) -> dict:
+def build_snapshot(output: Path, previous_path=None, include_fundamentals: bool = False) -> dict:
     symbols = list(dict.fromkeys([*US_STOCKS, *THAI_STOCKS]))
     previous = read_previous(previous_path)
     cached = {(a['market'], a['symbol']): a for a in previous.get('assets', [])}
@@ -173,6 +238,28 @@ def build_snapshot(output: Path, previous_path=None) -> dict:
 
     assets = [attach_quality(asset,benchmarks[asset['market']]) for asset in assets]
 
+    # Carry forward cached fundamentals (72h TTL) and refresh stale/missing ones when enabled.
+    stale_fund_indices = []
+    for i, asset in enumerate(assets):
+        old = cached.get((asset['market'], asset['symbol']))
+        if old:
+            for k in FUNDAMENTAL_KEYS:
+                if k in old and k not in asset:
+                    asset[k] = old[k]
+        if include_fundamentals and not fundamentals_fresh(asset, now_utc):
+            stale_fund_indices.append(i)
+    if stale_fund_indices:
+        def _load_fund(idx):
+            a = assets[idx]
+            ticker = a['symbol'] + '.BK' if a['market'] == 'Thai' else a['symbol']
+            return idx, fetch_fundamentals(ticker)
+        with ThreadPoolExecutor(max_workers=6) as executor:
+            for idx, fund in executor.map(_load_fund, stale_fund_indices):
+                if fund:
+                    assets[idx].update(fund)
+                assets[idx]['fundamentalsCheckedAt'] = now_utc.isoformat()
+        print(f"Fundamentals refreshed for {len(stale_fund_indices)} stocks (72h cache).")
+
     active = [a for a in assets if market_open(a['market'], now_utc) and 'previousClose' in a]
     quote_tickers = [a['symbol']+'.BK' if a['market']=='Thai' else a['symbol'] for a in active]
     quote_data = yf.download(quote_tickers, period='5d', interval='15m', group_by='ticker',
@@ -222,9 +309,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, default=Path("data/stocks.json"))
     parser.add_argument("--previous", type=Path)
+    parser.add_argument("--skip-fundamentals", action="store_true")
     args = parser.parse_args()
     try:
-        build_snapshot(args.output, args.previous)
+        build_snapshot(args.output, args.previous, include_fundamentals=not args.skip_fundamentals)
     except Exception as error:
         previous = read_previous(args.previous)
         if not previous.get('assets'):

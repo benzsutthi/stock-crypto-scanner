@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css?v=ui-v1">
-  <link rel="stylesheet" href="screener.css?v=ui-v1">
+  <link rel="stylesheet" href="screener.css?v=ui-v3">
   <link rel="stylesheet" href="brand.css?v=ui-v1">
   <link rel="stylesheet" href="index-overview.css?v=pulse-v2">
   <link rel="icon" type="image/png" href="favicon.png">
@@ -46,8 +46,12 @@
 
       <section class="screener" id="screener"><div class="section-title"><div><span class="eyebrow">DISCOVER OPPORTUNITIES</span><h2>ตลาดที่น่าจับตา <span class="title-dot">.</span></h2></div><button class="refresh-btn" id="refresh"><span>↻</span> รีเฟรชข้อมูล</button></div>
         <div class="stats-row"><div class="stat-card"><div class="stat-icon">◫</div><div><small>สินทรัพย์ในรายการ</small><b id="asset-count">—</b></div></div><div class="stat-card"><div class="stat-icon green">↗</div><div><small>ปรับตัวขึ้น</small><b id="up-count">—</b></div></div><div class="stat-card"><div class="stat-icon violet">◈</div><div><small>เหรียญใน Crypto Top 150</small><b id="crypto-count">กำลังโหลด</b></div></div><div class="stat-card"><div class="stat-icon orange">◷</div><div><small>ตลาดที่ติดตาม</small><b>3 ตลาด</b></div></div></div>
+        <div class="screener-mode-bar" role="tablist" aria-label="โหมดวิเคราะห์">
+          <button type="button" class="mode-btn active" role="tab" aria-selected="true" data-mode="longterm">🌱 ลงทุนระยะยาว · โซนสะสม (DCA)</button>
+          <button type="button" class="mode-btn" role="tab" aria-selected="false" data-mode="swing">⚡ เทรดระยะสั้น · Swing / Breakout</button>
+        </div>
         <div class="signals-guide"><span class="guide-title">สัญญาณที่ใช้คัดกรอง</span><span class="guide-chip breakout-chip">20D Breakout</span><span class="guide-chip rsi-chip">RSI 55–70 โมเมนตัม · &gt;70 ร้อนแรง</span><span class="guide-chip volume-chip">Volume &gt; 1.5×</span><span class="guide-chip macd-chip">MACD Golden Cross</span><span class="guide-note">เรียงตามคะแนนสัญญาณ · RSI สูงอาจหมายถึงภาวะซื้อมากเกินไป</span></div>
-        <div class="table-wrap"><div class="table-toolbar"><div class="tabs"><button class="tab active" data-market="All">ทั้งหมด <span>100+</span></button><button class="tab" data-market="Thai">หุ้นไทย</button><button class="tab" data-market="US">หุ้นสหรัฐ</button><button class="tab" data-market="Crypto">Crypto <span>150</span></button></div><div class="table-tools"><select id="signal-filter" aria-label="กรองตามสัญญาณ"><option value="all">ทุกสัญญาณ</option><option value="breakout">20D Breakout</option><option value="rsi-high">RSI สูง &gt; 70</option><option value="rsi-momentum">RSI โมเมนตัม 55–70</option><option value="volume">Volume Spike</option><option value="macd">MACD Golden Cross</option></select><label class="search"><span>⌕</span><input id="search" type="search" placeholder="ค้นหาชื่อหรือสัญลักษณ์..."></label></div></div><div class="table-scroll"><table><thead><tr><th>สินทรัพย์</th><th>ตลาด</th><th class="align-right">คะแนน</th><th class="align-right">ราคา</th><th class="align-right">เปลี่ยนแปลง 24 ชม.</th><th class="align-right">RSI (14)</th><th>สัญญาณเทคนิค</th></tr></thead><tbody id="asset-rows"><tr><td colspan="7" class="loading-row"><span class="spinner"></span> กำลังโหลดข้อมูลตลาด...</td></tr></tbody></table></div><div class="table-foot"><span id="showing">กำลังเตรียมข้อมูล...</span><span id="data-note">ราคา Crypto อ้างอิง CoinGecko · หุ้นเป็น watchlist ตัวอย่าง</span></div></div>
+        <div class="table-wrap"><div class="table-toolbar"><div class="tabs"><button class="tab active" data-market="All">ทั้งหมด <span>100+</span></button><button class="tab" data-market="Thai">หุ้นไทย</button><button class="tab" data-market="US">หุ้นสหรัฐ</button><button class="tab" data-market="Crypto">Crypto <span>150</span></button></div><div class="table-tools"><select id="signal-filter" aria-label="กรองตามสัญญาณ"><option value="all">ทุกสัญญาณ</option><option value="breakout">20D Breakout</option><option value="rsi-high">RSI สูง &gt; 70</option><option value="rsi-momentum">RSI โมเมนตัม 55–70</option><option value="volume">Volume Spike</option><option value="macd">MACD Golden Cross</option></select><label class="search"><span>⌕</span><input id="search" type="search" placeholder="ค้นหาชื่อหรือสัญลักษณ์..."></label></div></div><div class="table-scroll"><table><thead><tr><th><button type="button" class="sort-btn" data-sort="symbol">สินทรัพย์ <span class="sort-icon">↕</span></button></th><th>ตลาด</th><th class="align-right" aria-sort="descending"><button type="button" class="sort-btn active" data-sort="score"><span id="score-col-label">โซนสะสม DCA</span> <span class="sort-icon">↓</span></button></th><th class="align-right"><button type="button" class="sort-btn" data-sort="price">ราคา <span class="sort-icon">↕</span></button></th><th class="align-right"><button type="button" class="sort-btn" data-sort="change">หุ้น vs ปิดก่อนหน้า / Crypto 24h <span class="sort-icon">↕</span></button></th><th class="align-right"><button type="button" class="sort-btn" data-sort="rsi">RSI (14) <span class="sort-icon">↕</span></button></th><th id="signals-col-label">โซนสะสม · เทรนด์ใหญ่ · พื้นฐาน</th></tr></thead><tbody id="asset-rows"><tr><td colspan="7" class="loading-row"><span class="spinner"></span> กำลังโหลดข้อมูลตลาด...</td></tr></tbody></table></div><div class="table-foot"><span id="showing">กำลังเตรียมข้อมูล...</span><span id="data-note">ราคา Crypto อ้างอิง CoinGecko · หุ้นเป็น watchlist ตัวอย่าง</span></div></div>
       </section>
       <footer>© <span id="year">2026</span> MarketScope <span>ข้อมูลเพื่อประกอบการศึกษาเท่านั้น · โปรดศึกษาความเสี่ยงก่อนลงทุน</span></footer>
     </main>
@@ -77,6 +81,6 @@
   </nav>
   <script src="updates.js"></script>
   <script src="index-overview.js?v=pulse-v2"></script>
-  <script src="app.js?v=watchlist-v1"></script>
+  <script src="app.js?v=dca-v1"></script>
 </body>
 </html>
