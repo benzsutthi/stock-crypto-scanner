@@ -20,7 +20,46 @@ from benchmarks import fetch_benchmark
 from market_holidays import is_trading_day
 
 FUNDAMENTALS_TTL = timedelta(hours=72)
+MAX_FUNDAMENTALS_PER_RUN = 80
 FUNDAMENTAL_KEYS = ('trailingPE', 'forwardPE', 'dividendYield', 'roe', 'marketCap', 'sector', 'fundamentalsCheckedAt')
+
+
+def apply_dca_quality_guardrail(asset: dict) -> dict:
+    """Adjust accumulationScore for fundamental/liquidity quality to avoid value traps."""
+    base_score = asset.get('accumulationScore')
+    if not isinstance(base_score, (int, float)) or isinstance(base_score, bool):
+        return asset
+    raw = asset.get('baseAccumulationScore', base_score)
+    asset['baseAccumulationScore'] = int(round(raw))
+    adj = 0
+    warnings = []
+    roe = asset.get('roe')
+    if isinstance(roe, (int, float)) and not isinstance(roe, bool):
+        if roe < 0:
+            adj -= 12
+            warnings.append('ROE ติดลบ')
+        elif roe >= 15 and asset.get('liquidityPassed'):
+            adj += 5
+    if asset.get('liquidityPassed') is False:
+        adj -= 8
+        warnings.append('สภาพคล่องต่ำกว่าเกณฑ์')
+    score = max(0, min(100, int(round(raw + adj))))
+    if score >= 75:
+        zone, label = 'deep-value', 'สะสมเข้มข้น · Deep Value'
+    elif score >= 58:
+        zone, label = 'accumulate', 'ทยอยสะสม · Accumulate'
+    elif score >= 38:
+        zone, label = 'fair', 'DCA ปกติ · Fair'
+    else:
+        zone, label = 'overheated', 'ชะลอ/ร้อนแรง · Overheated'
+    asset['accumulationScore'] = score
+    asset['accumulationZone'] = zone
+    asset['accumulationLabel'] = label
+    if warnings:
+        asset['dcaQualityWarning'] = ' · '.join(warnings)
+    else:
+        asset.pop('dcaQualityWarning', None)
+    return asset
 
 
 def _finite_num(value):
@@ -238,7 +277,7 @@ def build_snapshot(output: Path, previous_path=None, include_fundamentals: bool 
 
     assets = [attach_quality(asset,benchmarks[asset['market']]) for asset in assets]
 
-    # Carry forward cached fundamentals (72h TTL) and refresh stale/missing ones when enabled.
+    # Carry forward cached fundamentals (72h TTL) and refresh stale/missing ones in bounded batches.
     stale_fund_indices = []
     for i, asset in enumerate(assets):
         old = cached.get((asset['market'], asset['symbol']))
@@ -248,17 +287,23 @@ def build_snapshot(output: Path, previous_path=None, include_fundamentals: bool 
                     asset[k] = old[k]
         if include_fundamentals and not fundamentals_fresh(asset, now_utc):
             stale_fund_indices.append(i)
-    if stale_fund_indices:
+    batch_indices = stale_fund_indices[:MAX_FUNDAMENTALS_PER_RUN]
+    if batch_indices:
         def _load_fund(idx):
             a = assets[idx]
             ticker = a['symbol'] + '.BK' if a['market'] == 'Thai' else a['symbol']
             return idx, fetch_fundamentals(ticker)
+        refreshed = 0
         with ThreadPoolExecutor(max_workers=6) as executor:
-            for idx, fund in executor.map(_load_fund, stale_fund_indices):
+            for idx, fund in executor.map(_load_fund, batch_indices):
                 if fund:
                     assets[idx].update(fund)
-                assets[idx]['fundamentalsCheckedAt'] = now_utc.isoformat()
-        print(f"Fundamentals refreshed for {len(stale_fund_indices)} stocks (72h cache).")
+                    assets[idx]['fundamentalsCheckedAt'] = now_utc.isoformat()
+                    refreshed += 1
+        print(f"Fundamentals refreshed for {refreshed}/{len(batch_indices)} stocks (pending {max(0, len(stale_fund_indices) - len(batch_indices))}).")
+
+    for asset in assets:
+        apply_dca_quality_guardrail(asset)
 
     active = [a for a in assets if market_open(a['market'], now_utc) and 'previousClose' in a]
     quote_tickers = [a['symbol']+'.BK' if a['market']=='Thai' else a['symbol'] for a in active]

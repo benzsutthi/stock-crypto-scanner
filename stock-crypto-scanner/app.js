@@ -95,7 +95,8 @@ function row(asset) {
     if (Number.isFinite(asset.dividendYield)) fundChips.push(`<span class="fund-chip">Div ${asset.dividendYield.toFixed(2)}%</span>`);
     if (Number.isFinite(asset.roe)) fundChips.push(`<span class="fund-chip">ROE ${asset.roe.toFixed(1)}%</span>`);
     const fundHtml = fundChips.length ? `<div class="fund-row">${fundChips.join('')}</div>` : '';
-    rightColHtml = `${zoneHtml}<small class="signal-empty metric-detail">${ema200Str} · ${ddStr}${wRsiStr ? ' · ' + wRsiStr : ''}</small>${fundHtml}${quality}`;
+    const warnHtml = asset.dcaQualityWarning ? `<small class="signal-empty metric-detail" style="color:#fbbf24">⚠ ${esc(asset.dcaQualityWarning)}</small>` : '';
+    rightColHtml = `${zoneHtml}<small class="signal-empty metric-detail">${ema200Str} · ${ddStr}${wRsiStr ? ' · ' + wRsiStr : ''}</small>${fundHtml}${warnHtml}${quality}`;
   } else {
     rightColHtml = `${badges}<small class="signal-empty metric-detail">Volume ${Number.isFinite(asset.volumeRatio)?asset.volumeRatio.toFixed(2)+'×':'—'} · ระยะจาก High20 ${Number.isFinite(asset.breakoutDistance)?asset.breakoutDistance.toFixed(2)+'%':'—'} (แท่งปิด)</small>${quality}`;
   }
@@ -126,7 +127,7 @@ function matchesFilters(a){
    if(types.includes('early-cycle')&&!earlyFresh(a))return false;
   const mode=document.querySelector('#filter-mode').value;
   if(checks.length && !(mode==='and'?checks.every(Boolean):checks.some(Boolean)))return false;
-  for(const [id,field,op] of [['rsi-min','rsi','min'],['rsi-max','rsi','max'],['volume-min','volumeRatio','min'],['score-min','score','min']]){
+  for(const [id,field,op] of [['rsi-min','rsi','min'],['rsi-max','rsi','max'],['volume-min','volumeRatio','min'],['score-min',(typeof screenerMode!=='undefined'&&screenerMode==='longterm')?'accumulationScore':'score','min']]){
     const raw=document.querySelector('#'+id).value;
     if(raw!==''&&(!Number.isFinite(a[field])||(op==='min'?a[field]<Number(raw):a[field]>Number(raw))))return false;
   }

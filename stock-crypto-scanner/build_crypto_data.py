@@ -72,6 +72,12 @@ HISTORY_IDENTITIES = {
 }
 
 
+STABLECOIN_SYMBOLS = {
+    'USDT', 'USDC', 'FDUSD', 'TUSD', 'DAI', 'BUSD', 'USDE', 'USD1',
+    'RLUSD', 'USTC', 'PYUSD', 'USDS', 'USDD', 'EURC',
+}
+
+
 def history_ticker(coin):
     return coin['symbol'] + '-USD' if coin.get('id') in HISTORY_IDENTITIES.get(coin['symbol'], ()) else None
 
@@ -81,7 +87,10 @@ def fetch_universe():
     try:
         response = requests.get('https://api.coinpaprika.com/v1/tickers', timeout=20)
         response.raise_for_status()
-        coins = sorted((c for c in response.json() if c.get('rank', 0) > 0), key=lambda c: c['rank'])[:CRYPTO_TOP_LIMIT]
+        coins = sorted(
+            (c for c in response.json() if c.get('rank', 0) > 0 and c.get('symbol', '').upper() not in STABLECOIN_SYMBOLS),
+            key=lambda c: c['rank'],
+        )[:CRYPTO_TOP_LIMIT]
         if not coins:
             raise ValueError('Empty ranking')
         return [dict(id=c['id'], symbol=c['symbol'].upper(), name=c['name'], rank=c['rank'],
@@ -91,11 +100,12 @@ def fetch_universe():
         errors.append(str(error))
     try:
         response = requests.get('https://api.coingecko.com/api/v3/coins/markets', params={
-            'vs_currency': 'usd', 'order': 'market_cap_desc', 'per_page': CRYPTO_TOP_LIMIT, 'page': 1}, timeout=20)
+            'vs_currency': 'usd', 'order': 'market_cap_desc', 'per_page': CRYPTO_TOP_LIMIT + len(STABLECOIN_SYMBOLS), 'page': 1}, timeout=20)
         response.raise_for_status()
-        coins = response.json()
-        if not isinstance(coins, list) or not coins:
+        raw_coins = response.json()
+        if not isinstance(raw_coins, list) or not raw_coins:
             raise ValueError('Empty ranking')
+        coins = [c for c in raw_coins if c.get('symbol', '').upper() not in STABLECOIN_SYMBOLS][:CRYPTO_TOP_LIMIT]
         return [dict(id=c['id'], symbol=c['symbol'].upper(), name=c['name'], rank=c['market_cap_rank'],
                      quoteUpdatedAt=c.get('last_updated'), quoteAt=c.get('last_updated'),
                      price=c['current_price'], change=c['price_change_percentage_24h']) for c in coins], 'CoinGecko'
