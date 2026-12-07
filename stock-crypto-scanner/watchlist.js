@@ -167,6 +167,81 @@ function buildSparklinePath(returnHistory, width = 84, height = 24) {
   };
 }
 
+function buildAccumulationGauge(asset) {
+  if (!asset || !Number.isFinite(asset.accumulationScore)) return null;
+  const score = Math.min(100, Math.max(0, Math.round(asset.accumulationScore)));
+  const zone = asset.accumulationZone || (score >= 75 ? 'deep-value' : score >= 58 ? 'accumulate' : score >= 38 ? 'fair' : 'overheated');
+  const labelMap = {
+    'deep-value': 'สะสมเข้มข้น · Deep Value',
+    accumulate: 'ทยอยสะสม · Accumulate',
+    fair: 'DCA ปกติ · Fair',
+    overheated: 'ชะลอ/ร้อนแรง · Overheated',
+  };
+  const guidanceMap = {
+    'deep-value': 'โซนสะสมเข้มข้น · ราคาต่ำกว่าเทรนด์ระยะยาว เหมาะเพิ่มน้ำหนัก DCA (1.35×)',
+    accumulate: 'โซนทยอยสะสม · ราคาย่อตัวเข้าใกล้โซนคุ้มค่า เหมาะ DCA เพิ่มเล็กน้อย (1.15×)',
+    fair: 'โซนปกติ · ราคาอยู่ในกรอบสมดุล เดินหน้า DCA ตามแผนปกติ (1.0×)',
+    overheated: 'โซนร้อนแรง · ราคาสูงกว่า EMA200 มาก ควรชะลอหรือลดน้ำหนักซื้อ (0.6×)',
+  };
+  const range52wPct = Number.isFinite(asset.range52wPos)
+    ? Math.min(100, Math.max(0, Math.round(asset.range52wPos * 100)))
+    : null;
+  return {
+    score,
+    zone,
+    label: asset.accumulationLabel || labelMap[zone] || 'DCA ปกติ · Fair',
+    markerPct: score,
+    range52wPct,
+    ema200: Number.isFinite(asset.ema200) ? asset.ema200 : null,
+    ema200Distance: Number.isFinite(asset.ema200Distance) ? asset.ema200Distance : null,
+    mayerMultiple: Number.isFinite(asset.mayerMultiple) ? asset.mayerMultiple : null,
+    weeklyRsi: Number.isFinite(asset.weeklyRsi) ? asset.weeklyRsi : null,
+    high52w: Number.isFinite(asset.high52w) ? asset.high52w : null,
+    low52w: Number.isFinite(asset.low52w) ? asset.low52w : null,
+    high52wDistance: Number.isFinite(asset.high52wDistance) ? asset.high52wDistance : null,
+    guidance: guidanceMap[zone] || guidanceMap.fair,
+  };
+}
+
+function buildFundamentalSnapshot(asset) {
+  if (!asset) return null;
+  const isCrypto = asset.market === 'Crypto';
+  const hasStockFund = [asset.trailingPE, asset.forwardPE, asset.dividendYield, asset.roe, asset.marketCap].some(Number.isFinite) || Boolean(asset.sector);
+  const fmtCap = (n, cur) => {
+    if (!Number.isFinite(n) || n <= 0) return '—';
+    return `${new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 2 }).format(n)} ${cur}`;
+  };
+  const cur = asset.currency || (asset.market === 'Thai' ? 'THB' : 'USD');
+
+  if (!isCrypto) {
+    return {
+      kind: 'stock',
+      hasData: hasStockFund,
+      items: [
+        { label: 'Trailing P/E', value: Number.isFinite(asset.trailingPE) ? `${asset.trailingPE.toFixed(2)}×` : '—' },
+        { label: 'Forward P/E', value: Number.isFinite(asset.forwardPE) ? `${asset.forwardPE.toFixed(2)}×` : '—' },
+        { label: 'Dividend Yield', value: Number.isFinite(asset.dividendYield) ? `${asset.dividendYield.toFixed(2)}%` : '—', highlight: Number.isFinite(asset.dividendYield) && asset.dividendYield >= 3 },
+        { label: 'ROE', value: Number.isFinite(asset.roe) ? `${asset.roe.toFixed(1)}%` : '—', highlight: Number.isFinite(asset.roe) && asset.roe >= 15 },
+        { label: 'Market Cap', value: fmtCap(asset.marketCap, cur) },
+        { label: 'Sector', value: asset.sector || '—' },
+      ],
+    };
+  }
+
+  return {
+    kind: 'crypto',
+    hasData: [asset.mayerMultiple, asset.ema200, asset.weeklyRsi, asset.high52w].some(Number.isFinite),
+    items: [
+      { label: 'Mayer Multiple', value: Number.isFinite(asset.mayerMultiple) ? `${asset.mayerMultiple.toFixed(2)}×` : '—', highlight: Number.isFinite(asset.mayerMultiple) && asset.mayerMultiple <= 1.0 },
+      { label: 'vs EMA200', value: Number.isFinite(asset.ema200Distance) ? `${asset.ema200Distance >= 0 ? '+' : ''}${asset.ema200Distance.toFixed(1)}%` : '—' },
+      { label: 'Weekly RSI (14)', value: Number.isFinite(asset.weeklyRsi) ? asset.weeklyRsi.toFixed(1) : '—' },
+      { label: '52W Drawdown', value: Number.isFinite(asset.high52wDistance) ? `${asset.high52wDistance.toFixed(1)}%` : '—' },
+      { label: 'Market Rank', value: Number.isFinite(asset.rank) ? `#${asset.rank}` : '—' },
+      { label: 'Liquidity 20D', value: fmtCap(asset.avgTurnover20, asset.liquidityCurrency || 'USD') },
+    ],
+  };
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     getAssetKey,
@@ -176,6 +251,8 @@ if (typeof module !== 'undefined' && module.exports) {
     buildSparklinePath,
     buildTrendSummary,
     buildSvgChartModel,
+    buildAccumulationGauge,
+    buildFundamentalSnapshot,
     searchCatalog,
   };
 }
@@ -539,6 +616,47 @@ if (typeof document !== 'undefined') {
       <section class="wl-card wl-chart-card">
         ${renderChartHtml(asset, cur)}
       </section>
+
+      ${(() => {
+        const gauge = buildAccumulationGauge(asset);
+        const fund = buildFundamentalSnapshot(asset);
+        const gaugeHtml = gauge ? `
+          <section class="wl-card wl-gauge-card">
+            <div class="wl-gauge-head">
+              <h3>🌱 โซนสะสมระยะยาว (Accumulation Gauge)</h3>
+              <span class="wl-gauge-score">${gauge.score}/100</span>
+            </div>
+            <span class="zone-badge ${esc(gauge.zone)}">${esc(gauge.label)}</span>
+            <div class="wl-gauge-track" role="img" aria-label="คะแนนโซนสะสม ${gauge.score} จาก 100">
+              <div class="wl-gauge-marker" style="left:${gauge.markerPct}%"></div>
+            </div>
+            <div class="wl-gauge-scale">
+              <span>ร้อนแรง (0)</span><span>ปกติ (50)</span><span>สะสมเข้มข้น (100)</span>
+            </div>
+            <p class="wl-gauge-guidance">${esc(gauge.guidance)}</p>
+            ${gauge.range52wPct !== null ? `
+            <div class="wl-range-box">
+              <div class="wl-range-labels">
+                <span>52W Low: ${fmtMoney(gauge.low52w, cur)}</span>
+                <span>ตำแหน่ง ${gauge.range52wPct}% (${fmtPct(gauge.high52wDistance)} จาก High)</span>
+                <span>52W High: ${fmtMoney(gauge.high52w, cur)}</span>
+              </div>
+              <div class="wl-range-track">
+                <div class="wl-range-fill" style="width:${gauge.range52wPct}%"></div>
+                <div class="wl-range-dot" style="left:${gauge.range52wPct}%"></div>
+              </div>
+            </div>` : ''}
+          </section>` : '';
+        const fundHtml = fund ? `
+          <section class="wl-card">
+            <h3>${fund.kind === 'stock' ? '📊 ข้อมูลพื้นฐาน (Fundamental Snapshot)' : '₿ ตัวชี้วัดถือยาว (Long-Term Metrics)'}</h3>
+            <div class="wl-fund-grid">
+              ${fund.items.map((it) => `<div class="wl-fund-box${it.highlight ? ' highlight' : ''}"><small>${esc(it.label)}</small><b>${esc(it.value)}</b></div>`).join('')}
+            </div>
+            <small class="wl-rs-source">${fund.kind === 'stock' ? 'ข้อมูลพื้นฐานจาก Yahoo Finance (อัปเดตทุก 72 ชม.) · ตัวเลขสีเขียวคือเกณฑ์เด่น (Div ≥3% หรือ ROE ≥15%)' : 'คำนวณจากแท่งปิดรายวัน UTC · Mayer Multiple ≤1.0 หมายถึงราคาต่ำกว่า EMA200'}</small>
+          </section>` : '';
+        return (gaugeHtml || fundHtml) ? `<div class="wl-two-col">${gaugeHtml}${fundHtml}</div>` : '';
+      })()}
 
       <section class="wl-metrics-grid">
         <div class="wl-metric-card">

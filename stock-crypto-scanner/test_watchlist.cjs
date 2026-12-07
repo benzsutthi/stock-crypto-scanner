@@ -7,6 +7,8 @@ const {
   buildSparklinePath,
   buildTrendSummary,
   buildSvgChartModel,
+  buildAccumulationGauge,
+  buildFundamentalSnapshot,
   searchCatalog,
 } = require('./watchlist.js');
 
@@ -73,4 +75,52 @@ assert.equal(found[0].symbol, 'NVDA');
 const foundPrefix = searchCatalog(catalog, 'nv');
 assert.equal(foundPrefix[0].symbol, 'NVAX');
 
-console.log('Watchlist: tiers, external links, TradingView symbol, sparkline, trend summary, SVG chart model and catalog search passed');
+// 6. Phase 3: Accumulation Zone Gauge & Fundamental Snapshot
+const gauge = buildAccumulationGauge({
+  accumulationScore: 82,
+  accumulationZone: 'deep-value',
+  range52wPos: 0.25,
+  ema200: 150,
+  ema200Distance: -18.5,
+  mayerMultiple: 0.815,
+  high52w: 200,
+  low52w: 100,
+  high52wDistance: -37.5,
+});
+assert.ok(gauge);
+assert.equal(gauge.zone, 'deep-value');
+assert.equal(gauge.markerPct, 82);
+assert.equal(gauge.range52wPct, 25);
+assert.ok(gauge.guidance.includes('1.35×'));
+assert.equal(buildAccumulationGauge({}), null);
+
+const stockFund = buildFundamentalSnapshot({
+  market: 'US',
+  currency: 'USD',
+  trailingPE: 18.5,
+  forwardPE: 15.2,
+  dividendYield: 3.45,
+  roe: 22.4,
+  marketCap: 250000000000,
+  sector: 'Technology',
+});
+assert.equal(stockFund.kind, 'stock');
+assert.equal(stockFund.hasData, true);
+assert.equal(stockFund.items.find((i) => i.label === 'Dividend Yield').highlight, true);
+assert.equal(stockFund.items.find((i) => i.label === 'ROE').highlight, true);
+
+const cryptoFund = buildFundamentalSnapshot({
+  market: 'Crypto',
+  mayerMultiple: 0.92,
+  ema200: 70000,
+  ema200Distance: -8.0,
+  weeklyRsi: 41.2,
+  high52w: 100000,
+  high52wDistance: -35.0,
+  rank: 1,
+  avgTurnover20: 25000000000,
+});
+assert.equal(cryptoFund.kind, 'crypto');
+assert.equal(cryptoFund.items.find((i) => i.label === 'Mayer Multiple').highlight, true);
+
+console.log('Watchlist: tiers, external links, TradingView symbol, sparkline, trend summary, SVG chart, accumulation gauge, fundamentals and catalog search passed');
