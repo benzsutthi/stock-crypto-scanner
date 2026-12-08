@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1018">
+  <title>Economic Calendar · ปฏิทินประกาศเศรษฐกิจสำคัญ — MarketScope</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=ui-v1">
+  <link rel="stylesheet" href="screener.css?v=ui-v3">
+  <link rel="stylesheet" href="brand.css?v=ui-v1">
+  <link rel="stylesheet" href="calendar.css?v=cal-v1">
+  <link rel="icon" type="image/png" href="favicon.png">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand logo-brand" href="index.html" aria-label="MarketScope ภาพรวมตลาด"><img src="marketscope-logo.png" alt="MarketScope — Stock · Crypto · Screener" width="1000" height="275"></a>
+      <div class="side-label">WORKSPACE</div>
+      <a class="nav" href="index.html"><span>▦</span> ภาพรวมตลาด</a>
+      <a class="nav mobile-nav" href="index.html#screener"><span>⌕</span> Stock &amp; Crypto screener</a>
+      <a class="nav watchlist-link" href="watchlist.html"><span>★</span> Watchlist · ติดตามเชิงลึก</a>
+      <a class="nav portfolio-link" href="portfolio.html"><span>◔</span> Portfolio · พอร์ตของฉัน</a>
+      <a class="nav calculator-link" href="average-cost.html"><span>∑</span> CostPilot · วางแผนต้นทุน</a>
+      <a class="nav calendar-link active" href="calendar.html" aria-current="page"><span>◫</span> ปฏิทินเศรษฐกิจ · Macro</a>
+      <div class="sidebar-bottom"><p>ติดตามกำหนดประกาศดอกเบี้ย Fed<br>Non-Farm, CPI และ กนง. เวลาไทย</p></div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="breadcrumb">เครื่องมือ <span>/</span> <b>ปฏิทินเศรษฐกิจ (Macro Calendar)</b></div>
+        <a class="back-link" href="index.html">← กลับไป Screener</a>
+      </header>
+
+      <section class="cal-heading">
+        <span class="eyebrow">MACRO ECONOMIC CALENDAR · BANGKOK TIME (UTC+7)</span>
+        <h1>ปฏิทินประกาศเศรษฐกิจ<br><span>Fed · Non-Farm · CPI · กนง.</span></h1>
+        <p>รวมกำหนดการประกาศตัวเลขเศรษฐกิจสำคัญที่มีผลต่อหุ้นสหรัฐ หุ้นไทย ทองคำ และคริปโท พร้อมนับถอยหลังเวลาไทยและปฏิทินสด TradingView</p>
+      </section>
+
+      <section class="cal-countdown-grid" id="cal-countdown-grid" aria-label="เหตุการณ์สำคัญที่ใกล้จะถึง">
+        <div class="cal-countdown-card"><small>กำลังโหลดปฏิทิน...</small></div>
+      </section>
+
+      <div class="cal-view-tabs" role="tablist" aria-label="มุมมองปฏิทิน">
+        <button type="button" class="mode-btn active" role="tab" aria-selected="true" data-cal-view="schedule">📅 ตารางประกาศสำคัญ (เวลาไทย)</button>
+        <button type="button" class="mode-btn" role="tab" aria-selected="false" data-cal-view="live">🌐 ปฏิทินสด TradingView (Actual / Forecast)</button>
+      </div>
+
+      <section id="cal-schedule-view">
+        <div class="cal-toolbar">
+          <div class="cal-filter-pills" role="group" aria-label="กรองตามประเทศ">
+            <button type="button" class="cal-pill active" data-region="All">ทั้งหมด</button>
+            <button type="button" class="cal-pill" data-region="US">🇺🇸 สหรัฐ (Fed / NFP / CPI)</button>
+            <button type="button" class="cal-pill" data-region="TH">🇹🇭 ไทย (กนง. / เงินเฟ้อ)</button>
+            <button type="button" class="cal-pill" data-region="CUSTOM">⭐ กิจกรรมส่วนตัว</button>
+          </div>
+          <div class="cal-toolbar-controls">
+            <select id="cal-range" aria-label="ช่วงเวลา">
+              <option value="30">30 วันข้างหน้า</option>
+              <option value="90" selected>90 วันข้างหน้า</option>
+              <option value="all">ทั้งหมด (2026–2027)</option>
+              <option value="past">ที่ผ่านมาแล้ว</option>
+            </select>
+            <select id="cal-impact" aria-label="ระดับความสำคัญ">
+              <option value="all">ทุกระดับผลกระทบ</option>
+              <option value="high">🔴 สูงมาก (High Impact)</option>
+              <option value="medium">🟡 ปานกลาง (Medium)</option>
+            </select>
+            <input id="cal-search" type="search" placeholder="ค้นหา FOMC, Non-Farm, CPI, กนง...">
+          </div>
+        </div>
+
+        <details class="cal-custom-box">
+          <summary>+ เพิ่มวันสำคัญส่วนตัว (เช่น วันประกาศงบหุ้นที่ถือ, วัน XD ปันผล, วัน DCA)</summary>
+          <form id="cal-custom-form" class="cal-custom-form">
+            <label>ชื่อเหตุการณ์ <input id="custom-title" type="text" required placeholder="เช่น งบ NVDA Q4 หรือ วัน XD PTT"></label>
+            <label>วัน-เวลา (เวลาไทย) <input id="custom-datetime" type="datetime-local" required></label>
+            <label>ระดับความสำคัญ
+              <select id="custom-impact">
+                <option value="high">🔴 สูงมาก</option>
+                <option value="medium" selected>🟡 ปานกลาง</option>
+              </select>
+            </label>
+            <label>หมายเหตุ / สินทรัพย์ที่กระทบ <input id="custom-note" type="text" placeholder="เช่น ถือในพอร์ต 15%"></label>
+            <button type="submit" class="primary-action">บันทึกวันสำคัญ</button>
+          </form>
+        </details>
+
+        <div class="table-wrap cal-table-wrap">
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>วัน-เวลา (เวลาไทย ICT)</th>
+                  <th>เหตุการณ์สำคัญ</th>
+                  <th>ความสำคัญ</th>
+                  <th>ตลาดที่กระทบ</th>
+                  <th>แนวทางอ่านผลกระทบตลาด</th>
+                </tr>
+              </thead>
+              <tbody id="cal-rows">
+                <tr><td colspan="5" class="loading-row">กำลังโหลดปฏิทิน...</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="table-foot">
+            <span id="cal-showing">—</span>
+            <span>กำหนดการ FOMC อ้างอิง Federal Reserve · กนง. อ้างอิง ธปท. · ตัวเลขรายเดือน (NFP/CPI/PCE) แปลงเวลาตาม DST อัตโนมัติ</span>
+          </div>
+        </div>
+      </section>
+
+      <section id="cal-live-view" class="cal-live-card" hidden>
+        <div class="cal-live-head">
+          <div>
+            <h2>ปฏิทินเศรษฐกิจสดจาก TradingView</h2>
+            <small>แสดงตัวเลข Actual / Forecast / Previous แบบเรียลไทม์ (สหรัฐฯ, ไทย, ยุโรป, ญี่ปุ่น, จีน)</small>
+          </div>
+          <a class="detail-link-btn secondary" href="https://www.tradingview.com/economic-calendar/" target="_blank" rel="noopener noreferrer">เปิดเต็มจอบน TradingView ↗</a>
+        </div>
+        <div id="tv-calendar-container" class="tv-calendar-container"></div>
+      </section>
+
+      <footer>MarketScope · ปฏิทินเศรษฐกิจและประกาศสำคัญ <span>เวลาทั้งหมดแสดงเป็นเวลาประเทศไทย (UTC+7) · โปรดตรวจสอบประกาศทางการอีกครั้งก่อนตัดสินใจลงทุน</span></footer>
+    </main>
+  </div>
+
+  <nav class="mobile-tab-bar" aria-label="เมนูหลักมือถือ">
+    <a class="mobile-tab" href="index.html"><span>▦</span><small>ภาพรวม</small></a>
+    <a class="mobile-tab" href="watchlist.html"><span>★</span><small>Watchlist</small></a>
+    <a class="mobile-tab" href="portfolio.html"><span>◔</span><small>พอร์ต</small></a>
+    <a class="mobile-tab active" href="calendar.html" aria-current="page"><span>◫</span><small>ปฏิทิน</small></a>
+    <a class="mobile-tab" href="average-cost.html"><span>∑</span><small>CostPilot</small></a>
+  </nav>
+
+  <script src="calendar.js?v=cal-v1"></script>
+</body>
+</html>
