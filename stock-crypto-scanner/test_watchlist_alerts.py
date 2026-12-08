@@ -33,6 +33,34 @@ class WatchlistAlertsTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             watchlist_alerts.send_watchlist_broadcast('tok', 'x' * 4901, 'All/2026-11-23')
 
+    def test_classify_horizon_and_format_watchlist_alert(self):
+        short_only = watchlist_alerts.format_watchlist_alert(
+            {'market': 'US', 'symbol': 'NVDA', 'priceDate': '2026-12-07', 'price': 142.5, 'rsi': 61.2},
+            [{'type': 'breakout', 'label': '20D Breakout'}],
+        )
+        self.assertIn('[⚡ สัญญาณระยะสั้น (Swing)]', short_only)
+        self.assertIn('⚡ ระยะสั้น: 20D Breakout', short_only)
+        self.assertNotIn('🌱 ระยะยาว:', short_only)
+
+        enriched = watchlist_alerts.enrich_watchlist_signals({
+            'market': 'Crypto', 'symbol': 'BTC', 'priceDate': '2026-12-07',
+            'price': 65000.0, 'rsi': 34.0, 'signals': [],
+            'accumulationZone': 'deep-value', 'accumulationScore': 82,
+            'accumulationLabel': 'สะสมเข้มข้น · Deep Value',
+        })
+        long_only = watchlist_alerts.format_watchlist_alert(enriched, enriched['signals'])
+        self.assertIn('[🌱 สัญญาณระยะยาว (DCA/Trend)]', long_only)
+        self.assertIn('🌱 ระยะยาว: โซนสะสมเข้มข้น (82/100)', long_only)
+        self.assertNotIn('⚡ ระยะสั้น:', long_only)
+
+        combined = watchlist_alerts.format_watchlist_alert(
+            enriched,
+            [{'type': 'macd', 'label': 'MACD Golden Cross'}, *enriched['signals']],
+        )
+        self.assertIn('[⚡🌱 สัญญาณระยะสั้น + ระยะยาว]', combined)
+        self.assertIn('⚡ ระยะสั้น: MACD Golden Cross', combined)
+        self.assertIn('🌱 ระยะยาว: โซนสะสมเข้มข้น (82/100)', combined)
+
 
 if __name__ == '__main__':
     unittest.main()
