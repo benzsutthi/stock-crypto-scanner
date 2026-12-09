@@ -209,6 +209,7 @@ function render(){
     const th=btn.closest('th');
     if(th){active?th.setAttribute('aria-sort',sortDir==='asc'?'ascending':'descending'):th.removeAttribute('aria-sort');}
   });
+  if(typeof renderEtfFlows==='function')renderEtfFlows();
 }
 async function loadStockSnapshot(){
   const note=document.querySelector('#data-note');
@@ -304,11 +305,89 @@ async function loadCrypto(){
   }
   render();
 }
+let etfFlowsSnapshot=stored('ms-etf-flows',null);
+function fmtFlowM(n){
+  if(!Number.isFinite(n))return '—';
+  const sign=n>0?'+':n<0?'-':'';
+  return `${sign}$${Math.abs(n).toFixed(1)}M`;
+}
+function renderEtfFlows(){
+  const host=document.querySelector('#crypto-etf-strip');
+  if(!host)return;
+  const visible=selectedMarket==='Crypto';
+  host.hidden=!visible;
+  if(!visible)return;
+  if(!etfFlowsSnapshot?.assets){
+    host.innerHTML='<div class="etf-flow-head"><h3>📊 Crypto Spot ETF Flows (BTC · ETH)</h3><small>กำลังโหลดข้อมูลเงินไหลเข้า/ไหลออก...</small></div>';
+    return;
+  }
+  const updated=etfFlowsSnapshot.generatedAt
+    ? new Intl.DateTimeFormat('th-TH',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Bangkok'}).format(new Date(etfFlowsSnapshot.generatedAt))
+    : '—';
+  const cards=['BTC','ETH'].map(sym=>{
+    const entry=etfFlowsSnapshot.assets[sym]||{};
+    const flows=entry.flows;
+    const market=Array.isArray(entry.etfMarket)?entry.etfMarket:[];
+    const title=sym==='BTC'?'₿ US Spot Bitcoin ETF':'Ξ US Spot Ethereum ETF';
+    let bodyHtml='';
+    if(flows&&Number.isFinite(flows.latestNetFlow)){
+      const isIn=flows.latestNetFlow>=0;
+      const streak=Number(flows.streakDays)||0;
+      const streakHtml=streak!==0
+        ? `<span class="etf-streak ${streak>0?'inflow':'outflow'}">${streak>0?`ไหลเข้าติดกัน ${streak} วัน`:`ไหลออกติดกัน ${Math.abs(streak)} วัน`}</span>`
+        : '';
+      const recent=Array.isArray(flows.recent)?flows.recent:[];
+      const maxAbs=Math.max(1,...recent.map(r=>Math.abs(Number(r.total)||0)));
+      const barsHtml=recent.length
+        ? `<div class="etf-bars" title="กระแสเงินสุทธิ 14 วันทำการล่าสุด (US$M)">${recent.map(r=>{
+            const v=Number(r.total)||0;
+            const h=Math.max(8,Math.round((Math.abs(v)/maxAbs)*100));
+            return `<div class="etf-bar-col" title="${esc(r.date)}: ${fmtFlowM(v)}"><div class="etf-bar ${v>=0?'inflow':'outflow'}" style="height:${h}%"></div></div>`;
+          }).join('')}</div>`
+        : '';
+      const fundChips=(flows.topFunds||[]).map(f=>`<span class="etf-fund-chip ${f.flow>=0?'inflow':'outflow'}">${esc(f.ticker)} ${fmtFlowM(f.flow)}</span>`).join('');
+      bodyHtml=`
+        <div class="etf-card-top"><span class="etf-card-title">${title}</span>${streakHtml}</div>
+        <div class="etf-big-flow ${isIn?'inflow':'outflow'}">${fmtFlowM(flows.latestNetFlow)} <small style="font-size:12px;font-weight:600">${isIn?'ไหลเข้าสุทธิ':'ไหลออกสุทธิ'}</small></div>
+        <div class="etf-sub-stats">
+          <span>ล่าสุด: ${esc(flows.latestDate||'—')}${flows.stale?' (รอบก่อน)':''}</span>
+          <span>5 วัน: <b class="${(flows.flow5d||0)>=0?'change-up':'change-down'}">${fmtFlowM(flows.flow5d)}</b></span>
+          <span>14 วัน: <b class="${(flows.flow14d||0)>=0?'change-up':'change-down'}">${fmtFlowM(flows.flow14d)}</b></span>
+        </div>
+        ${barsHtml}
+        ${fundChips?`<div class="etf-fund-chips">${fundChips}</div>`:''}`;
+    } else {
+      bodyHtml=`<div class="etf-card-top"><span class="etf-card-title">${title}</span></div><small class="signal-empty">กำลังรอข้อมูล Farside Net Flow รอบล่าสุด</small>`;
+    }
+    const mktChips=market.length
+      ? `<div class="etf-fund-chips">${market.map(m=>`<span class="etf-fund-chip ${m.changePct>=0?'inflow':'outflow'}" title="ราคา $${m.price} · วอลุ่ม $${m.dollarVolumeM??'—'}M">${esc(m.ticker)} ${m.changePct>=0?'+':''}${m.changePct.toFixed(1)}%${Number.isFinite(m.dollarVolumeM)?` · Vol $${m.dollarVolumeM.toFixed(0)}M`:''}</span>`).join('')}</div>`
+      : '';
+    return `<article class="etf-card">${bodyHtml}${mktChips}</article>`;
+  }).join('');
+  host.innerHTML=`
+    <div class="etf-flow-head">
+      <h3>📊 Crypto Spot ETF Flows · เงินไหลเข้า/ไหลออก (US$M)</h3>
+      <small>อัปเดต ${esc(updated)} (รีเฟรชอัตโนมัติทุก 30 นาที) · แหล่งข้อมูล: Farside Investors &amp; Yahoo Finance</small>
+    </div>
+    <div class="etf-flow-grid">${cards}</div>`;
+}
+async function loadEtfFlows(){
+  try{
+    const response=await fetch(`data/etf_flows.json?updated=${Date.now()}`,{cache:'no-store',signal:AbortSignal.timeout(15000)});
+    if(!response.ok)throw new Error(`HTTP ${response.status}`);
+    const snap=await response.json();
+    if(snap&&snap.assets){
+      etfFlowsSnapshot=snap;
+      try{localStorage.setItem('ms-etf-flows',JSON.stringify(snap));}catch{}
+    }
+  }catch{}
+  renderEtfFlows();
+}
 let refreshInFlight=null;
 function refreshMarketData(){
   if(refreshInFlight)return refreshInFlight;
   const button=document.querySelector('#refresh');button.disabled=true;
-  refreshInFlight=Promise.allSettled([loadCrypto(),loadStockSnapshot(),globalThis.MarketIndices?.load()]).finally(()=>{refreshInFlight=null;button.disabled=false;globalThis.MarketUpdates?.checked();});
+  refreshInFlight=Promise.allSettled([loadCrypto(),loadStockSnapshot(),typeof loadEtfFlows==='function'?loadEtfFlows():Promise.resolve(),globalThis.MarketIndices?.load()]).finally(()=>{refreshInFlight=null;button.disabled=false;globalThis.MarketUpdates?.checked();});
   return refreshInFlight;
 }
 document.querySelector('#today').textContent=new Intl.DateTimeFormat('th-TH',{dateStyle:'medium'}).format(new Date());
