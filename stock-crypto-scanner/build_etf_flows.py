@@ -1,4 +1,4 @@
-"""Fetch US Spot Bitcoin & Ethereum ETF daily net flows (Farside Investors) and live ETF market activity (Yahoo Finance)."""
+"""Fetch US Spot Bitcoin, Ethereum & XRP ETF daily net flows (Farside Investors / AskClash) and live ETF market activity (Yahoo Finance)."""
 import argparse
 import json
 import math
@@ -14,10 +14,15 @@ SITE = 'https://benzsutthi.github.io/stock-crypto-scanner'
 FARSIDE_URLS = {
     'BTC': 'https://farside.co.uk/btc/',
     'ETH': 'https://farside.co.uk/eth/',
+    'XRP': 'https://farside.co.uk/xrp/',
+}
+ASKCLASH_URLS = {
+    'XRP': 'https://askclash.ai/tools/xrp-etf-flows',
 }
 SPOT_ETF_TICKERS = {
     'BTC': ['IBIT', 'FBTC', 'ARKB', 'BITB', 'GBTC'],
     'ETH': ['ETHA', 'FETH', 'ETHE'],
+    'XRP': ['XRP', 'XRPZ', 'XRPC', 'GXRP', 'TOXR', 'XRPR'],
 }
 SUMMARY_LABELS = {'total', 'average', 'maximum', 'minimum', 'date', ''}
 
@@ -72,9 +77,46 @@ def _parse_flow_num(raw: str) -> float | None:
         return None
 
 
+def _parse_usd_m(raw: str) -> float | None:
+    """Parse dollar flow strings like '+$2.92M', '-$993.56K', '$1.2B', '$0' into US$ millions."""
+    text = re.sub(r'\s+', '', (raw or '').strip()).replace(',', '')
+    if not text or text in ('-', '–', '—', 'N/A', 'n/a'):
+        return None
+    neg = False
+    if text.startswith('(') and text.endswith(')'):
+        neg = True
+        text = text[1:-1]
+    if text.startswith('-'):
+        neg = True
+        text = text[1:]
+    elif text.startswith('+'):
+        text = text[1:]
+    text = text.replace('$', '')
+    if not text:
+        return None
+    mult = 1.0
+    suffix = text[-1].upper()
+    if suffix == 'M':
+        mult = 1.0
+        text = text[:-1]
+    elif suffix == 'K':
+        mult = 0.001
+        text = text[:-1]
+    elif suffix == 'B':
+        mult = 1000.0
+        text = text[:-1]
+    try:
+        val = float(text) * mult
+        if not math.isfinite(val):
+            return None
+        return -abs(val) if neg and val != 0 else val
+    except ValueError:
+        return None
+
+
 def _parse_farside_date(raw: str) -> str | None:
     text = re.sub(r'\s+', ' ', (raw or '').strip())
-    for fmt in ('%d %b %Y', '%d %B %Y', '%Y-%m-%d', '%d/%m/%Y'):
+    for fmt in ('%d %b %Y', '%d %B %Y', '%B %d, %Y', '%b %d, %Y', '%Y-%m-%d', '%d/%m/%Y'):
         try:
             return datetime.strptime(text, fmt).date().isoformat()
         except ValueError:
@@ -167,6 +209,49 @@ def summarize_flows(records: list[dict], source: str = 'Farside Investors') -> d
     }
 
 
+def parse_askclash_html(html_text: str) -> list[dict]:
+    """Parse AskClash ETF flow HTML tables into sorted daily records (US$ millions)."""
+    parser = _TableParser()
+    parser.feed(html_text or '')
+
+    session_rows = []
+    latest_funds = {}
+    for table in parser.tables:
+        if len(table) < 2:
+            continue
+        headers = [c.strip().lower() for c in table[0]]
+        if any('session' in h for h in headers) and any('net flow' in h for h in headers):
+            date_idx = next((i for i, h in enumerate(headers) if 'session' in h), 0)
+            flow_idx = next((i for i, h in enumerate(headers) if 'net flow' in h), 1)
+            parsed = []
+            for row in table[1:]:
+                if len(row) <= max(date_idx, flow_idx):
+                    continue
+                iso = _parse_farside_date(row[date_idx])
+                val = _parse_usd_m(row[flow_idx])
+                if iso and val is not None:
+                    parsed.append({'date': iso, 'total': round(val, 2), 'funds': {}})
+            if len(parsed) > len(session_rows):
+                session_rows = parsed
+        elif any(h == 'fund' or 'fund' in h for h in headers) and any('latest' in h for h in headers):
+            fund_idx = next((i for i, h in enumerate(headers) if 'fund' in h), 0)
+            flow_idx = next((i for i, h in enumerate(headers) if 'latest' in h), 1)
+            for row in table[1:]:
+                if len(row) <= max(fund_idx, flow_idx):
+                    continue
+                raw_name = row[fund_idx].strip()
+                ticker = re.split(r'[·•|\s]+', raw_name)[0].upper()
+                val = _parse_usd_m(row[flow_idx])
+                if ticker and val is not None:
+                    latest_funds[ticker] = round(val, 2)
+
+    by_date = {r['date']: r for r in session_rows}
+    ordered = [by_date[d] for d in sorted(by_date)]
+    if ordered and latest_funds:
+        ordered[-1]['funds'] = latest_funds
+    return ordered
+
+
 def fetch_farside_flows(asset_key: str) -> dict | None:
     url = FARSIDE_URLS[asset_key]
     headers = {
@@ -177,6 +262,31 @@ def fetch_farside_flows(asset_key: str) -> dict | None:
     resp.raise_for_status()
     records = parse_farside_html(resp.text)
     return summarize_flows(records, source=f'Farside Investors ({url})')
+
+
+def fetch_askclash_flows(asset_key: str) -> dict | None:
+    url = ASKCLASH_URLS[asset_key]
+    headers = {
+        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    }
+    resp = requests.get(url, headers=headers, timeout=20)
+    resp.raise_for_status()
+    records = parse_askclash_html(resp.text)
+    return summarize_flows(records, source=f'AskClash ({url})')
+
+
+def fetch_asset_flows(asset_key: str) -> dict | None:
+    if asset_key in ASKCLASH_URLS:
+        try:
+            data = fetch_askclash_flows(asset_key)
+            if data:
+                return data
+        except Exception as err:
+            print(f'{asset_key} AskClash flow fetch unavailable: {err}')
+    if asset_key in FARSIDE_URLS:
+        return fetch_farside_flows(asset_key)
+    return None
 
 
 def fetch_spot_etf_activity(tickers: list[str]) -> list[dict]:
@@ -240,11 +350,11 @@ def build_snapshot(output: Path, previous_path: Path | None = None) -> dict:
         'assets': {},
     }
 
-    for key in ('BTC', 'ETH'):
+    for key in ('BTC', 'ETH', 'XRP'):
         flow_data = None
         flow_error = None
         try:
-            flow_data = fetch_farside_flows(key)
+            flow_data = fetch_asset_flows(key)
         except Exception as err:
             flow_error = str(err)
             print(f'{key} ETF flow fetch unavailable: {err}')
@@ -265,7 +375,8 @@ def build_snapshot(output: Path, previous_path: Path | None = None) -> dict:
 
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(result, ensure_ascii=False, separators=(',', ':'), allow_nan=False), encoding='utf-8')
-    print(f"Saved Crypto ETF flows snapshot (BTC flows: {'ok' if result['assets']['BTC']['flows'] else 'none'}, ETH flows: {'ok' if result['assets']['ETH']['flows'] else 'none'}).")
+    statuses = ', '.join(f"{k} flows: {'ok' if result['assets'][k]['flows'] else 'none'}" for k in ('BTC', 'ETH', 'XRP'))
+    print(f'Saved Crypto ETF flows snapshot ({statuses}).')
     return result
 
 

@@ -316,6 +316,105 @@
   background: #0b1018;
 }
 
+.cal-etf-view {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 18px;
+}
+
+.cal-etf-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.cal-etf-head h2 {
+  font-size: 18px;
+  margin: 0 0 4px;
+}
+
+.cal-etf-head small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.cal-etf-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.cal-etf-card {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cal-etf-card .etf-big-flow small {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.etf-section-label {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.cal-etf-empty {
+  color: var(--muted);
+  font-size: 12.5px;
+  margin: 8px 0;
+}
+
+.cal-etf-card-foot {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  justify-content: flex-end;
+}
+
+.cal-etf-card-foot a {
+  color: var(--lime);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.cal-etf-card-foot a:hover {
+  text-decoration: underline;
+}
+
+.cal-etf-note {
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(168, 240, 95, 0.06);
+  border: 1px solid rgba(168, 240, 95, 0.2);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.cal-etf-note b {
+  color: var(--text);
+}
+
+@media (max-width: 1080px) {
+  .cal-etf-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 960px) {
   .cal-countdown-grid {
     grid-template-columns: 1fr;

@@ -477,26 +477,6 @@ document.querySelectorAll('.mode-btn[data-mode]').forEach(btn=>btn.addEventListe
   try{localStorage.setItem('ms-screener-mode',screenerMode);}catch{}
   sortBy='score';sortDir='desc';page=1;render();
 }));
-document.querySelector('#jump-etf-flow')?.addEventListener('click',()=>{
-  etfStripOpen=true;
-  selectedMarket='Crypto';
-  page=1;
-  render();
-  document.querySelector('#crypto-etf-strip')?.scrollIntoView({behavior:'smooth',block:'start'});
-});
-document.querySelector('#toggle-etf-strip')?.addEventListener('click',()=>{
-  if(selectedMarket!=='All'&&selectedMarket!=='Crypto'){
-    selectedMarket='Crypto';
-    etfStripOpen=true;
-    page=1;
-    render();
-    document.querySelector('#crypto-etf-strip')?.scrollIntoView({behavior:'smooth',block:'start'});
-    return;
-  }
-  etfStripOpen=!etfStripOpen;
-  renderEtfFlows();
-  if(etfStripOpen)document.querySelector('#crypto-etf-strip')?.scrollIntoView({behavior:'smooth',block:'nearest'});
-});
 document.querySelectorAll('.sort-btn[data-sort]').forEach(btn=>btn.addEventListener('click',()=>{
   const col=btn.dataset.sort;
   if(sortBy===col){sortDir=sortDir==='desc'?'asc':'desc';}

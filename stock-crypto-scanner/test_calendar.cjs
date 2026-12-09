@@ -7,6 +7,7 @@ const {
   buildMacroCalendar,
   formatCountdown,
   filterCalendarEvents,
+  formatFlowMillions,
 } = require('./calendar.js');
 
 // 1. US DST & timezone conversions
@@ -43,4 +44,11 @@ assert.ok(thOnly.length >= 1 && thOnly.every((e) => e.region === 'TH'));
 const fomcSearch = filterCalendarEvents(events, { now, range: 'all', query: 'fomc' });
 assert.ok(fomcSearch.length >= 15 && fomcSearch.every((e) => e.category === 'FOMC'));
 
-console.log('Calendar: FOMC/BOT/NFP/CPI/PCE schedules, DST conversion, countdowns and filters passed');
+// 5. ETF Flow formatting
+assert.equal(formatFlowMillions(130.0), '+$130.0M');
+assert.equal(formatFlowMillions(2.92), '+$2.92M');
+assert.equal(formatFlowMillions(-0.99), '-$0.99M');
+assert.equal(formatFlowMillions(0), '$0.0M');
+assert.equal(formatFlowMillions(NaN), '—');
+
+console.log('Calendar: FOMC/BOT/NFP/CPI/PCE schedules, DST conversion, countdowns, filters and ETF flow formatting passed');

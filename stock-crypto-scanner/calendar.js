@@ -221,6 +221,14 @@ function filterCalendarEvents(events, options = {}) {
   });
 }
 
+function formatFlowMillions(n) {
+  if (!Number.isFinite(n)) return '—';
+  const sign = n > 0 ? '+' : n < 0 ? '-' : '';
+  const abs = Math.abs(n);
+  const digits = abs > 0 && abs < 10 ? 2 : 1;
+  return `${sign}$${abs.toFixed(digits)}M`;
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     isUsDst,
@@ -230,6 +238,7 @@ if (typeof module !== 'undefined' && module.exports) {
     buildMacroCalendar,
     formatCountdown,
     filterCalendarEvents,
+    formatFlowMillions,
   };
 }
 
@@ -353,19 +362,144 @@ if (typeof document !== 'undefined') {
     container.replaceChildren(wrap);
   }
 
-  document.querySelectorAll('[data-cal-view]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      activeView = btn.dataset.calView;
-      document.querySelectorAll('[data-cal-view]').forEach((b) => {
-        const active = b.dataset.calView === activeView;
-        b.classList.toggle('active', active);
-        b.setAttribute('aria-selected', String(active));
+  const ETF_META = {
+    BTC: { title: '₿ US Spot Bitcoin ETF', sourceLabel: 'Farside BTC ↗', sourceUrl: 'https://farside.co.uk/btc/' },
+    ETH: { title: 'Ξ US Spot Ethereum ETF', sourceLabel: 'Farside ETH ↗', sourceUrl: 'https://farside.co.uk/eth/' },
+    XRP: { title: '✕ US Spot XRP ETF', sourceLabel: 'AskClash XRP ↗', sourceUrl: 'https://askclash.ai/tools/xrp-etf-flows' },
+  };
+  let etfSnapshot = (() => { try { return JSON.parse(localStorage.getItem('ms-etf-flows')); } catch { return null; } })();
+  let etfLoading = false;
+
+  function renderCalEtfFlows() {
+    const grid = document.querySelector('#cal-etf-grid');
+    const statusEl = document.querySelector('#cal-etf-status');
+    if (!grid) return;
+
+    if (!etfSnapshot?.assets) {
+      if (statusEl) statusEl.textContent = 'กำลังโหลดข้อมูล BTC · ETH · XRP Spot ETF...';
+      grid.innerHTML = '<article class="cal-etf-card"><small>กำลังโหลดข้อมูล Crypto ETF Flow...</small></article>';
+      return;
+    }
+
+    const updated = etfSnapshot.generatedAt
+      ? new Intl.DateTimeFormat('th-TH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Bangkok' }).format(new Date(etfSnapshot.generatedAt))
+      : '—';
+    if (statusEl) {
+      statusEl.textContent = `อัปเดตล่าสุด ${updated} น. · ระบบดึงข้อมูลใหม่อัตโนมัติทุก 30 นาที`;
+    }
+
+    grid.innerHTML = ['BTC', 'ETH', 'XRP'].map((sym) => {
+      const meta = ETF_META[sym];
+      const entry = etfSnapshot.assets[sym] || {};
+      const flows = entry.flows;
+      const market = Array.isArray(entry.etfMarket) ? entry.etfMarket : [];
+
+      let bodyHtml = '';
+      if (flows && Number.isFinite(flows.latestNetFlow)) {
+        const isIn = flows.latestNetFlow >= 0;
+        const streak = Number(flows.streakDays) || 0;
+        const streakHtml = streak !== 0
+          ? `<span class="etf-streak ${streak > 0 ? 'inflow' : 'outflow'}">${streak > 0 ? `ไหลเข้าติดกัน ${streak} วัน` : `ไหลออกติดกัน ${Math.abs(streak)} วัน`}</span>`
+          : '';
+        const recent = Array.isArray(flows.recent) ? flows.recent : [];
+        const maxAbs = Math.max(1, ...recent.map((r) => Math.abs(Number(r.total) || 0)));
+        const barsHtml = recent.length
+          ? `<div class="etf-bars" title="กระแสเงินสุทธิรายวันล่าสุด (US$M)">${recent.map((r) => {
+              const v = Number(r.total) || 0;
+              const h = Math.max(8, Math.round((Math.abs(v) / maxAbs) * 100));
+              return `<div class="etf-bar-col" title="${esc(r.date)}: ${formatFlowMillions(v)}"><div class="etf-bar ${v >= 0 ? 'inflow' : 'outflow'}" style="height:${h}%"></div></div>`;
+            }).join('')}</div>`
+          : '';
+        const fundChips = (flows.topFunds || [])
+          .map((f) => `<span class="etf-fund-chip ${f.flow >= 0 ? 'inflow' : 'outflow'}">${esc(f.ticker)} ${formatFlowMillions(f.flow)}</span>`)
+          .join('');
+        bodyHtml = `
+          <div class="etf-card-top">
+            <span class="etf-card-title">${meta.title}</span>
+            ${streakHtml}
+          </div>
+          <div class="etf-big-flow ${isIn ? 'inflow' : 'outflow'}">
+            ${formatFlowMillions(flows.latestNetFlow)}
+            <small>${isIn ? 'ไหลเข้าสุทธิ' : 'ไหลออกสุทธิ'}</small>
+          </div>
+          <div class="etf-sub-stats">
+            <span>ล่าสุด: ${esc(flows.latestDate || '—')}${flows.stale ? ' (รอบก่อน)' : ''}</span>
+            <span>5 วัน: <b class="${(flows.flow5d || 0) >= 0 ? 'change-up' : 'change-down'}">${formatFlowMillions(flows.flow5d)}</b></span>
+            <span>14 วัน: <b class="${(flows.flow14d || 0) >= 0 ? 'change-up' : 'change-down'}">${formatFlowMillions(flows.flow14d)}</b></span>
+          </div>
+          ${barsHtml}
+          ${fundChips ? `<div class="etf-section-label">กองทุนหลัก (รอบล่าสุด)</div><div class="etf-fund-chips">${fundChips}</div>` : ''}`;
+      } else {
+        bodyHtml = `
+          <div class="etf-card-top"><span class="etf-card-title">${meta.title}</span></div>
+          <p class="cal-etf-empty">กำลังรอข้อมูล Net Flow รอบล่าสุด (จะอัปเดตอัตโนมัติในรอบถัดไป)</p>`;
+      }
+
+      const mktChips = market.length
+        ? `<div class="etf-section-label">ราคา &amp; วอลุ่ม ETF สหรัฐฯ (Yahoo Finance)</div>
+           <div class="etf-fund-chips">${market.map((m) => `<span class="etf-fund-chip ${m.changePct >= 0 ? 'inflow' : 'outflow'}" title="ราคา $${m.price} · วอลุ่ม $${m.dollarVolumeM ?? '—'}M">${esc(m.ticker)} ${m.changePct >= 0 ? '+' : ''}${m.changePct.toFixed(1)}%${Number.isFinite(m.dollarVolumeM) ? ` · Vol $${m.dollarVolumeM >= 10 ? m.dollarVolumeM.toFixed(0) : m.dollarVolumeM.toFixed(1)}M` : ''}</span>`).join('')}</div>`
+        : '';
+
+      return `<article class="cal-etf-card">
+        ${bodyHtml}
+        ${mktChips}
+        <div class="cal-etf-card-foot">
+          <a href="${meta.sourceUrl}" target="_blank" rel="noopener noreferrer">${meta.sourceLabel}</a>
+        </div>
+      </article>`;
+    }).join('');
+  }
+
+  async function loadCalEtfFlows() {
+    if (etfLoading) return;
+    etfLoading = true;
+    const btn = document.querySelector('#cal-etf-refresh');
+    if (btn) btn.disabled = true;
+    try {
+      const response = await fetch(`data/etf_flows.json?updated=${Date.now()}`, {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(15000),
       });
-      document.querySelector('#cal-schedule-view').hidden = activeView !== 'schedule';
-      document.querySelector('#cal-live-view').hidden = activeView !== 'live';
-      if (activeView === 'live') loadTradingViewCalendar();
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const snap = await response.json();
+      if (snap && snap.assets) {
+        etfSnapshot = snap;
+        try { localStorage.setItem('ms-etf-flows', JSON.stringify(snap)); } catch {}
+      }
+    } catch {
+      // Keep cached snapshot if available
+    } finally {
+      etfLoading = false;
+      if (btn) btn.disabled = false;
+      renderCalEtfFlows();
+    }
+  }
+
+  function switchCalView(view) {
+    activeView = ['schedule', 'etf', 'live'].includes(view) ? view : 'schedule';
+    document.querySelectorAll('[data-cal-view]').forEach((b) => {
+      const active = b.dataset.calView === activeView;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', String(active));
     });
+    const schedEl = document.querySelector('#cal-schedule-view');
+    const etfEl = document.querySelector('#cal-etf-view');
+    const liveEl = document.querySelector('#cal-live-view');
+    if (schedEl) schedEl.hidden = activeView !== 'schedule';
+    if (etfEl) etfEl.hidden = activeView !== 'etf';
+    if (liveEl) liveEl.hidden = activeView !== 'live';
+    if (activeView === 'live') loadTradingViewCalendar();
+    if (activeView === 'etf') {
+      renderCalEtfFlows();
+      loadCalEtfFlows();
+    }
+  }
+
+  document.querySelectorAll('[data-cal-view]').forEach((btn) => {
+    btn.addEventListener('click', () => switchCalView(btn.dataset.calView));
   });
+
+  document.querySelector('#cal-etf-refresh')?.addEventListener('click', loadCalEtfFlows);
 
   document.querySelectorAll('.cal-pill[data-region]').forEach((pill) => {
     pill.addEventListener('click', () => {
@@ -417,5 +551,9 @@ if (typeof document !== 'undefined') {
 
   renderCountdowns();
   renderTable();
+  const params = new URLSearchParams(window.location.search);
+  const initialView = params.get('view') || (window.location.hash === '#etf' ? 'etf' : window.location.hash === '#live' ? 'live' : 'schedule');
+  if (initialView !== 'schedule') switchCalView(initialView);
   setInterval(renderCountdowns, 60000);
+  setInterval(() => { if (activeView === 'etf') loadCalEtfFlows(); }, 300000);
 }
