@@ -54,6 +54,13 @@ class CryptoDataTest(unittest.TestCase):
         asset['historyUpdateError'] = 'retained data'
         self.assertFalse(apply_quote_freshness(asset)['earlyCycle'])
 
+    def test_binance_price_verified_requires_price_parity(self):
+        from build_crypto_data import binance_price_verified
+        bmap = {'JUP': (0.82, 50_000_000), 'FAKE': (10.0, 5_000_000)}
+        self.assertTrue(binance_price_verified({'symbol': 'JUP', 'price': 0.80}, bmap))
+        self.assertFalse(binance_price_verified({'symbol': 'FAKE', 'price': 1.0}, bmap))
+        self.assertFalse(binance_price_verified({'symbol': 'UNKNOWN', 'price': 1.0}, bmap))
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -72,14 +72,55 @@ HISTORY_IDENTITIES = {
 }
 
 
-STABLECOIN_SYMBOLS = {
+EXCLUDED_CRYPTO_SYMBOLS = {
+    # Stablecoins & synthetic dollars
     'USDT', 'USDC', 'FDUSD', 'TUSD', 'DAI', 'BUSD', 'USDE', 'USD1',
-    'RLUSD', 'USTC', 'PYUSD', 'USDS', 'USDD', 'EURC',
+    'RLUSD', 'USTC', 'PYUSD', 'USDS', 'USDD', 'EURC', 'SUSDS', 'USDG',
+    'OUSD', 'USDF', 'BFUSD', 'SYRUPUSDC', 'SUSDE', 'USDC.E', 'GHO',
+    'USD0', 'SUSDAI', 'USDTB', 'ALUSD', 'FRAX', 'USDAI', 'STABLE',
+    # Wrapped / staked derivative tokens
+    'STETH', 'WSTETH', 'WBTC', 'WBETH', 'CBBTC', 'WEETH', 'WETH',
+    'WBNB', 'WTRX', 'RETH', 'RSETH', 'CBETH', 'METH', 'LBTC', 'TBTC',
+    'BTC.B', 'SOLVBTC', 'JITOSOL', 'BNSOL', 'JUPSOL', 'LSETH', 'FRXETH',
+    'BETH', 'ETHX', 'STKAAVE', 'KHYPE', 'CIRBTC',
 }
 
 
 def history_ticker(coin):
     return coin['symbol'] + '-USD' if coin.get('id') in HISTORY_IDENTITIES.get(coin['symbol'], ()) else None
+
+
+def fetch_binance_price_map():
+    """Fetch 24h USDT spot tickers from Binance for price-verified identity matching."""
+    try:
+        resp = requests.get('https://data-api.binance.vision/api/v3/ticker/24hr', timeout=10)
+        resp.raise_for_status()
+        out = {}
+        for item in resp.json():
+            sym = item.get('symbol', '')
+            if not sym.endswith('USDT') or any(sym.endswith(x) for x in ('UPUSDT', 'DOWNUSDT', 'BEARUSDT', 'BULLUSDT')):
+                continue
+            base = sym[:-4]
+            try:
+                price = float(item.get('lastPrice', 0))
+                qvol = float(item.get('quoteVolume', 0))
+            except (TypeError, ValueError):
+                continue
+            if price > 0 and qvol >= 1_000_000:
+                out[base] = (price, qvol)
+        return out
+    except Exception:
+        return {}
+
+
+def binance_price_verified(coin, binance_map, max_rel_diff=0.05):
+    """Confirm a unique ticker matches Binance USDT by requiring live price parity within ±5%."""
+    entry = binance_map.get(coin.get('symbol', '').upper())
+    price = coin.get('price')
+    if not entry or not isinstance(price, (int, float)) or price <= 0:
+        return False
+    b_price = entry[0]
+    return abs(b_price / price - 1) <= max_rel_diff
 
 
 def fetch_universe():
@@ -88,7 +129,7 @@ def fetch_universe():
         response = requests.get('https://api.coinpaprika.com/v1/tickers', timeout=20)
         response.raise_for_status()
         coins = sorted(
-            (c for c in response.json() if c.get('rank', 0) > 0 and c.get('symbol', '').upper() not in STABLECOIN_SYMBOLS),
+            (c for c in response.json() if c.get('rank', 0) > 0 and c.get('symbol', '').upper() not in EXCLUDED_CRYPTO_SYMBOLS),
             key=lambda c: c['rank'],
         )[:CRYPTO_TOP_LIMIT]
         if not coins:
@@ -100,12 +141,12 @@ def fetch_universe():
         errors.append(str(error))
     try:
         response = requests.get('https://api.coingecko.com/api/v3/coins/markets', params={
-            'vs_currency': 'usd', 'order': 'market_cap_desc', 'per_page': CRYPTO_TOP_LIMIT + len(STABLECOIN_SYMBOLS), 'page': 1}, timeout=20)
+            'vs_currency': 'usd', 'order': 'market_cap_desc', 'per_page': 250, 'page': 1}, timeout=20)
         response.raise_for_status()
         raw_coins = response.json()
         if not isinstance(raw_coins, list) or not raw_coins:
             raise ValueError('Empty ranking')
-        coins = [c for c in raw_coins if c.get('symbol', '').upper() not in STABLECOIN_SYMBOLS][:CRYPTO_TOP_LIMIT]
+        coins = [c for c in raw_coins if c.get('symbol', '').upper() not in EXCLUDED_CRYPTO_SYMBOLS][:CRYPTO_TOP_LIMIT]
         return [dict(id=c['id'], symbol=c['symbol'].upper(), name=c['name'], rank=c['market_cap_rank'],
                      quoteUpdatedAt=c.get('last_updated'), quoteAt=c.get('last_updated'),
                      price=c['current_price'], change=c['price_change_percentage_24h']) for c in coins], 'CoinGecko'
@@ -174,9 +215,11 @@ def build_snapshot(output, previous_path=None):
                   for currency,symbol,name in [('USD','BTC-USD','BTC/USD'),('USDT','BTCUSDT','BTC/USDT')]}
     cached = {a['id']:a for a in previous.get('assets', [])}
     symbols = Counter(c['symbol'] for c in coins)
-    reuse = {c['id'] for c in coins if symbols[c['symbol']] == 1 and history_ticker(c) and cached.get(c['id'], {}).get('analysisVersion') == ANALYSIS_VERSION and cached.get(c['id'], {}).get('priceDate') == target and not cached.get(c['id'], {}).get('historyUnavailable', True) and not cached.get(c['id'], {}).get('historyUpdateError') and reusable(cached.get(c['id']), target, now)}
+    binance_map = fetch_binance_price_map()
+    verified_binance = {c['id'] for c in coins if symbols[c['symbol']] == 1 and not history_ticker(c) and binance_price_verified(c, binance_map)}
+    reuse = {c['id'] for c in coins if symbols[c['symbol']] == 1 and (history_ticker(c) or c['id'] in verified_binance) and cached.get(c['id'], {}).get('analysisVersion') == ANALYSIS_VERSION and cached.get(c['id'], {}).get('priceDate') == target and not cached.get(c['id'], {}).get('historyUnavailable', True) and not cached.get(c['id'], {}).get('historyUpdateError') and reusable(cached.get(c['id']), target, now)}
     tickers = [history_ticker(c) for c in coins if symbols[c['symbol']] == 1 and history_ticker(c) and c['id'] not in reuse]
-    print(f'Refreshing crypto quotes; reusing {len(reuse)} confirmed histories.')
+    print(f'Refreshing crypto quotes; reusing {len(reuse)} confirmed histories; {len(verified_binance)} price-verified Binance pairs.')
     try:
         downloaded = yf.download(tickers, period='1y', interval='1d', group_by='ticker',
                                  auto_adjust=True, threads=8, progress=False, timeout=15) if tickers else pd.DataFrame()
@@ -184,13 +227,15 @@ def build_snapshot(output, previous_path=None):
         print(f'Yahoo crypto history unavailable; trying verified Binance pairs: {error}')
         downloaded = pd.DataFrame()
     def worker(coin):
-        if symbols[coin['symbol']] != 1 or not history_ticker(coin):
+        is_mapped = bool(history_ticker(coin))
+        is_verified_binance = coin['id'] in verified_binance
+        if symbols[coin['symbol']] != 1 or (not is_mapped and not is_verified_binance):
             asset = enrich(coin, pd.DataFrame(), None)
             asset['historyUnavailableReason'] = 'Asset identity not verified or duplicate ticker'
             return asset
         if coin['id'] in reuse:
             return apply_quote_freshness(dict(cached[coin['id']], **coin))
-        frame = confirmed(extract_ticker_frame(downloaded, history_ticker(coin)))
+        frame = confirmed(extract_ticker_frame(downloaded, history_ticker(coin))) if is_mapped else pd.DataFrame()
         history_source = 'Yahoo Finance (USD)'
         if len(frame) < 50 or (datetime.now(timezone.utc).date()-frame.index[-1].date()).days != 1:
             try:

@@ -306,6 +306,7 @@ async function loadCrypto(){
   render();
 }
 let etfFlowsSnapshot=stored('ms-etf-flows',null);
+let etfStripOpen=true;
 function fmtFlowM(n){
   if(!Number.isFinite(n))return '—';
   const sign=n>0?'+':n<0?'-':'';
@@ -314,8 +315,10 @@ function fmtFlowM(n){
 function renderEtfFlows(){
   const host=document.querySelector('#crypto-etf-strip');
   if(!host)return;
-  const visible=selectedMarket==='Crypto';
+  const visible=etfStripOpen&&(selectedMarket==='All'||selectedMarket==='Crypto');
   host.hidden=!visible;
+  const toggleBtn=document.querySelector('#toggle-etf-strip');
+  if(toggleBtn)toggleBtn.classList.toggle('active',visible);
   if(!visible)return;
   if(!etfFlowsSnapshot?.assets){
     host.innerHTML='<div class="etf-flow-head"><h3>📊 Crypto Spot ETF Flows (BTC · ETH)</h3><small>กำลังโหลดข้อมูลเงินไหลเข้า/ไหลออก...</small></div>';
@@ -474,6 +477,26 @@ document.querySelectorAll('.mode-btn[data-mode]').forEach(btn=>btn.addEventListe
   try{localStorage.setItem('ms-screener-mode',screenerMode);}catch{}
   sortBy='score';sortDir='desc';page=1;render();
 }));
+document.querySelector('#jump-etf-flow')?.addEventListener('click',()=>{
+  etfStripOpen=true;
+  selectedMarket='Crypto';
+  page=1;
+  render();
+  document.querySelector('#crypto-etf-strip')?.scrollIntoView({behavior:'smooth',block:'start'});
+});
+document.querySelector('#toggle-etf-strip')?.addEventListener('click',()=>{
+  if(selectedMarket!=='All'&&selectedMarket!=='Crypto'){
+    selectedMarket='Crypto';
+    etfStripOpen=true;
+    page=1;
+    render();
+    document.querySelector('#crypto-etf-strip')?.scrollIntoView({behavior:'smooth',block:'start'});
+    return;
+  }
+  etfStripOpen=!etfStripOpen;
+  renderEtfFlows();
+  if(etfStripOpen)document.querySelector('#crypto-etf-strip')?.scrollIntoView({behavior:'smooth',block:'nearest'});
+});
 document.querySelectorAll('.sort-btn[data-sort]').forEach(btn=>btn.addEventListener('click',()=>{
   const col=btn.dataset.sort;
   if(sortBy===col){sortDir=sortDir==='desc'?'asc':'desc';}

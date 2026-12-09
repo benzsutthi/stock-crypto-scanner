@@ -167,20 +167,44 @@ def build_snapshot(output: Path, previous_path=None, include_fundamentals: bool 
     thai_set = set(THAI_STOCKS)
     needed = [s for s in symbols if not reusable(cached.get(('Thai' if s in thai_set else 'US', s.removesuffix('.BK'))), targets['Thai' if s in thai_set else 'US'], now_utc) or cached.get(('Thai' if s in thai_set else 'US', s.removesuffix('.BK')), {}).get('updateError') or cached.get(('Thai' if s in thai_set else 'US', s.removesuffix('.BK')), {}).get('analysisVersion') != ANALYSIS_VERSION]
     print(f"Refreshing {len(needed)} daily histories; reusing {len(symbols)-len(needed)}.")
-    try:
-        downloaded = yf.download(
-            tickers=needed,
-            period="1y",
-            interval="1d",
-            group_by="ticker",
-            auto_adjust=True,
-            threads=8,
-            progress=False,
-            timeout=30,
-        ) if needed else pd.DataFrame()
-    except Exception as error:
-        print(f'Batch download failed; retrying individually: {error}')
-        downloaded = pd.DataFrame()
+    downloaded = pd.DataFrame()
+    if needed:
+        if len(needed) <= 50:
+            try:
+                downloaded = yf.download(
+                    tickers=needed,
+                    period="1y",
+                    interval="1d",
+                    group_by="ticker",
+                    auto_adjust=True,
+                    threads=8,
+                    progress=False,
+                    timeout=30,
+                )
+            except Exception as error:
+                print(f'Batch download failed; retrying individually: {error}')
+                downloaded = pd.DataFrame()
+        else:
+            chunks = []
+            for start in range(0, len(needed), 50):
+                batch = needed[start:start + 50]
+                try:
+                    part = yf.download(
+                        tickers=batch,
+                        period="1y",
+                        interval="1d",
+                        group_by="ticker",
+                        auto_adjust=True,
+                        threads=6,
+                        progress=False,
+                        timeout=30,
+                    )
+                    if not part.empty:
+                        chunks.append(part)
+                except Exception as error:
+                    print(f'Batch chunk {start}-{start + len(batch)} failed; will retry individually: {error}')
+            if chunks:
+                downloaded = pd.concat(chunks, axis=1)
 
     frames = {}
     retry_symbols = []
