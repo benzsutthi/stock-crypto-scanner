@@ -623,6 +623,12 @@ if (typeof document !== 'undefined') {
       sumPill.classList.toggle('warn', Math.abs(totalG - 100) > 0.5);
     }
 
+    const driftBadge = document.querySelector('#dca-drift-badge');
+    if (driftBadge) {
+      driftBadge.hidden = plan.alerts.length === 0;
+      driftBadge.textContent = plan.alerts.length ? String(plan.alerts.length) : '';
+    }
+
     if (alertsBox) {
       if (plan.alerts.length) {
         alertsBox.hidden = false;
@@ -918,6 +924,68 @@ if (typeof document !== 'undefined') {
       }
     }
   });
+
+  const settingsPanel = document.querySelector('#portfolio-settings-panel');
+  const toggleSettingsBtn = document.querySelector('#toggle-settings');
+  const quickSyncBtn = document.querySelector('#quick-sync-gsheet');
+
+  function setSettingsOpen(open) {
+    if (!settingsPanel) return;
+    settingsPanel.hidden = !open;
+    toggleSettingsBtn?.setAttribute('aria-expanded', String(Boolean(open)));
+    toggleSettingsBtn?.classList.toggle('active', Boolean(open));
+  }
+
+  toggleSettingsBtn?.addEventListener('click', () => {
+    setSettingsOpen(Boolean(settingsPanel?.hidden));
+  });
+
+  quickSyncBtn?.addEventListener('click', () => {
+    if (!sheetUrlInput?.value.trim()) {
+      setSettingsOpen(true);
+      sheetUrlInput?.focus();
+      if (sheetStatus) sheetStatus.textContent = 'กรุณาวางลิงก์ Google Sheets ด้านล่างแล้วกดซิงก์';
+      return;
+    }
+    syncFromGoogleSheet();
+    scheduleSheetRefresh();
+  });
+
+  function switchPortfolioView(view) {
+    const mode = view === 'dca' ? 'dca' : 'overview';
+    const mainView = document.querySelector('#portfolio-main-view');
+    const dcaView = document.querySelector('#portfolio-dca-view');
+    if (mainView) mainView.hidden = mode !== 'overview';
+    if (dcaView) dcaView.hidden = mode !== 'dca';
+    document.querySelectorAll('[data-port-view]').forEach((btn) => {
+      const active = btn.dataset.portView === mode;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', String(active));
+    });
+  }
+
+  document.querySelectorAll('[data-port-view]').forEach((btn) => {
+    btn.addEventListener('click', () => switchPortfolioView(btn.dataset.portView));
+  });
+  document.querySelectorAll('[data-open-dca]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      switchPortfolioView('dca');
+      document.querySelector('#portfolio-dca-view')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+  document.querySelectorAll('[data-back-overview]').forEach((btn) => {
+    btn.addEventListener('click', () => switchPortfolioView('overview'));
+  });
+
+  // Auto-open settings panel only for first-time users with no holdings and no saved sheet URL
+  if (!holdings.length && !sheetUrlInput?.value.trim()) {
+    setSettingsOpen(true);
+  }
+
+  const urlParams = new URLSearchParams(window.location.search);
+  if (urlParams.get('view') === 'dca' || window.location.hash === '#dca') {
+    switchPortfolioView('dca');
+  }
 
   renderPortfolio();
   loadMarketPrices();
