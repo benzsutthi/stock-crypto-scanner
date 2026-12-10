@@ -61,6 +61,23 @@ class CryptoDataTest(unittest.TestCase):
         self.assertFalse(binance_price_verified({'symbol': 'FAKE', 'price': 1.0}, bmap))
         self.assertFalse(binance_price_verified({'symbol': 'UNKNOWN', 'price': 1.0}, bmap))
 
+    def test_crypto_dca_quality_guardrail_ranks_bluechip_above_small_cap(self):
+        from build_crypto_data import apply_crypto_dca_quality_guardrail
+        btc = apply_crypto_dca_quality_guardrail({
+            'accumulationScore': 74, 'rank': 1, 'liquidityPassed': True, 'relativeStrength60': 0.0,
+        })
+        self.assertEqual(btc['accumulationScore'], 92)
+        self.assertEqual(btc['dcaQualityTier'], 'high')
+        self.assertNotIn('dcaQualityWarning', btc)
+
+        small_alt = apply_crypto_dca_quality_guardrail({
+            'accumulationScore': 74, 'rank': 120, 'liquidityPassed': False, 'relativeStrength60': -35.0,
+        })
+        self.assertEqual(small_alt['accumulationScore'], 44)
+        self.assertEqual(small_alt['dcaQualityTier'], 'caution')
+        self.assertIn('เหรียญเล็ก ความเสี่ยงสูง', small_alt['dcaQualityWarning'])
+        self.assertGreater(btc['accumulationScore'], small_alt['accumulationScore'])
+
 
 if __name__ == '__main__':
     unittest.main()

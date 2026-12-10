@@ -118,12 +118,20 @@ class MarketHistoryTest(unittest.TestCase):
     def test_dca_quality_guardrail_penalizes_value_traps(self):
         from build_market_data import apply_dca_quality_guardrail
         trap = apply_dca_quality_guardrail({'accumulationScore': 80, 'roe': -15.0, 'liquidityPassed': False})
-        self.assertEqual(trap['accumulationScore'], 60)
-        self.assertEqual(trap['accumulationZone'], 'accumulate')
+        self.assertEqual(trap['accumulationScore'], 53)
+        self.assertEqual(trap['accumulationZone'], 'fair')
+        self.assertEqual(trap['dcaQualityTier'], 'caution')
         self.assertIn('ROE ติดลบ', trap['dcaQualityWarning'])
-        quality = apply_dca_quality_guardrail({'accumulationScore': 72, 'roe': 22.0, 'liquidityPassed': True})
-        self.assertEqual(quality['accumulationScore'], 77)
+        quality = apply_dca_quality_guardrail({
+            'accumulationScore': 72,
+            'roe': 22.0,
+            'trailingPE': 18.0,
+            'dividendYield': 3.5,
+            'liquidityPassed': True,
+        })
+        self.assertEqual(quality['accumulationScore'], 90)
         self.assertEqual(quality['accumulationZone'], 'deep-value')
+        self.assertEqual(quality['dcaQualityTier'], 'high')
         self.assertNotIn('dcaQualityWarning', quality)
 
 

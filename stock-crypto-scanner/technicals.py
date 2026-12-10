@@ -132,40 +132,56 @@ def analyze(frame, volume_basis='base'):
     except Exception:
         weekly_rsi = None
 
-    # Long-term Accumulation Zone score (0-100): higher = deeper value / better DCA zone.
-    dca_score = 50
+    # Long-term Accumulation Zone score (0-82 technical base; quality guardrails add up to +18 / -30).
+    # Smooth continuous scoring prevents saturation at 100 and penalizes falling knives.
+    dca_score = 42.0
     if mayer_multiple is not None:
-        if mayer_multiple <= 0.85:
-            dca_score += 25
-        elif mayer_multiple <= 0.98:
-            dca_score += 15
-        elif mayer_multiple <= 1.08:
-            dca_score += 5
-        elif mayer_multiple >= 1.80:
-            dca_score -= 25
-        elif mayer_multiple > 1.25:
-            dca_score -= 15
+        if mayer_multiple < 0.70:
+            dca_score += 17.0
+        elif mayer_multiple <= 0.85:
+            dca_score += 17.0 + (mayer_multiple - 0.70) / 0.15 * 3.0  # peaks at +20 around 0.80-0.85
+        elif mayer_multiple <= 1.05:
+            dca_score += 20.0 - (mayer_multiple - 0.85) / 0.20 * 12.0  # +20 down to +8
+        elif mayer_multiple <= 1.25:
+            dca_score += 8.0 - (mayer_multiple - 1.05) / 0.20 * 16.0   # +8 down to -8
+        elif mayer_multiple <= 1.80:
+            dca_score += -8.0 - (mayer_multiple - 1.25) / 0.55 * 16.0  # -8 down to -24
         else:
-            dca_score -= 5
+            dca_score -= 24.0
+
     if high52w_dist is not None:
-        if high52w_dist <= -30:
-            dca_score += 20
-        elif high52w_dist <= -15:
-            dca_score += 12
-        elif high52w_dist <= -5:
-            dca_score += 4
-        elif high52w_dist > -2:
-            dca_score -= 8
+        if high52w_dist > -5:
+            dca_score += -8.0 + (max(-5.0, high52w_dist) / -5.0) * 11.0  # -8 at ATH to +3 at -5%
+        elif high52w_dist >= -25:
+            dca_score += 3.0 + ((-high52w_dist - 5.0) / 20.0) * 9.0      # +3 to +12
+        elif high52w_dist >= -50:
+            dca_score += 12.0 - ((-high52w_dist - 25.0) / 25.0) * 2.0    # +12 to +10
+        else:
+            dca_score += max(5.0, 10.0 - ((-high52w_dist - 50.0) / 30.0) * 5.0)  # taper extreme crashes
+
     ref_rsi = weekly_rsi if weekly_rsi is not None else rsi
-    if ref_rsi < 35:
-        dca_score += 15
-    elif ref_rsi <= 48:
-        dca_score += 8
-    elif ref_rsi > 75:
-        dca_score -= 20
-    elif ref_rsi >= 65:
-        dca_score -= 10
-    dca_score = max(0, min(100, int(round(dca_score))))
+    if ref_rsi < 28:
+        dca_score += 7.0
+    elif ref_rsi <= 42:
+        dca_score += 10.0 - abs(ref_rsi - 35.0) / 7.0 * 2.0  # peaks at +10 around RSI 35
+    elif ref_rsi <= 55:
+        dca_score += 8.0 - (ref_rsi - 42.0) / 13.0 * 6.0     # +8 down to +2
+    elif ref_rsi <= 75:
+        dca_score += 2.0 - (ref_rsi - 55.0) / 20.0 * 16.0    # +2 down to -14
+    else:
+        dca_score -= 14.0
+
+    # Trend health & anti-falling-knife adjustments
+    if e50 and e200 and e50 > e200 and mayer_multiple is not None and mayer_multiple <= 1.08:
+        dca_score += 6.0  # Golden pullback: secular uptrend dipping near EMA200
+    if mayer_multiple is not None and mayer_multiple <= 1.02 and (closes[-1] >= e20 or histogram_rising):
+        dca_score += 4.0  # Stabilizing / reclaiming short-term momentum
+    if e20 and e50 and e200 and closes[-1] < e20 < e50 < e200 and rsi < 35:
+        dca_score -= 8.0  # Falling knife penalty: wait for base formation
+    if atr_pct is not None and atr_pct > 7.5:
+        dca_score -= 4.0  # Excessive daily volatility penalty
+
+    dca_score = max(0, min(82, int(round(dca_score))))
     if dca_score >= 75:
         acc_zone, acc_label = 'deep-value', 'สะสมเข้มข้น · Deep Value'
     elif dca_score >= 58:

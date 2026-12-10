@@ -206,6 +206,70 @@ def enrich(coin, frame, history_source):
     return apply_quote_freshness(asset)
 
 
+def apply_crypto_dca_quality_guardrail(asset: dict) -> dict:
+    """Adjust crypto accumulationScore using Market Cap Rank, liquidity & RS60 vs BTC."""
+    base_score = asset.get('accumulationScore')
+    if not isinstance(base_score, (int, float)) or isinstance(base_score, bool):
+        return asset
+    raw = asset.get('baseAccumulationScore', base_score)
+    asset['baseAccumulationScore'] = int(round(raw))
+    adj = 0
+    warnings = []
+
+    rank = asset.get('rank')
+    is_bluechip = False
+    if isinstance(rank, (int, float)) and not isinstance(rank, bool) and rank > 0:
+        if rank <= 5:
+            adj += 12
+            is_bluechip = True
+        elif rank <= 15:
+            adj += 8
+            is_bluechip = True
+        elif rank <= 35:
+            adj += 3
+        elif rank <= 70:
+            adj -= 3
+        else:
+            adj -= 10
+            warnings.append('เหรียญเล็ก ความเสี่ยงสูง')
+
+    if asset.get('liquidityPassed') is True:
+        adj += 4
+    elif asset.get('liquidityPassed') is False:
+        adj -= 12
+        warnings.append('สภาพคล่องต่ำกว่าเกณฑ์')
+
+    rs60 = asset.get('relativeStrength60')
+    if isinstance(rs60, (int, float)) and not isinstance(rs60, bool):
+        if rs60 >= 0:
+            adj += 4
+        elif rs60 <= -25:
+            adj -= 8
+            warnings.append('อ่อนแอกว่า BTC มาก')
+
+    adj = max(-30, min(18, adj))
+    score = max(0, min(98, int(round(raw + adj))))
+    if score >= 75:
+        zone, label = 'deep-value', 'สะสมเข้มข้น · Deep Value'
+    elif score >= 58:
+        zone, label = 'accumulate', 'ทยอยสะสม · Accumulate'
+    elif score >= 38:
+        zone, label = 'fair', 'DCA ปกติ · Fair'
+    else:
+        zone, label = 'overheated', 'ชะลอ/ร้อนแรง · Overheated'
+
+    asset['accumulationScore'] = score
+    asset['accumulationZone'] = zone
+    asset['accumulationLabel'] = label
+    if warnings:
+        asset['dcaQualityWarning'] = ' · '.join(warnings)
+        asset['dcaQualityTier'] = 'caution'
+    else:
+        asset.pop('dcaQualityWarning', None)
+        asset['dcaQualityTier'] = 'high' if (is_bluechip and asset.get('liquidityPassed')) else 'standard'
+    return asset
+
+
 def build_snapshot(output, previous_path=None):
     coins, source = fetch_universe()
     now = datetime.now(timezone.utc)
@@ -258,6 +322,7 @@ def build_snapshot(output, previous_path=None):
         if asset.get('symbol') == 'BTC' and benchmark:
             benchmark=dict(benchmark,history=asset.get('returnHistory',[]),source=asset.get('historySource'))
         attach_quality(asset,benchmark)
+        apply_crypto_dca_quality_guardrail(asset)
     analyzed = sum(not a['historyUnavailable'] for a in assets)
     if not analyzed:
         raise RuntimeError('No historical crypto data; refusing to replace a working snapshot.')

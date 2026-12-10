@@ -68,20 +68,32 @@ class SignalsTest(unittest.TestCase):
 
     def test_long_term_ema200_weekly_rsi_and_accumulation_zones(self):
         dates = pd.bdate_range(end='2026-10-01', periods=240)
-        # Deep value: long decline below EMA200 with deep drawdown and low RSI
-        closes_down = [200.0 - i * 0.4 for i in range(240)]
-        df_down = pd.DataFrame({
-            'Close': closes_down,
-            'High': [c + 2 for c in closes_down],
-            'Low': [c - 2 for c in closes_down],
+        # Falling knife: straight decline below all EMAs with RSI near 0
+        closes_knife = [200.0 - i * 0.4 for i in range(240)]
+        df_knife = pd.DataFrame({
+            'Close': closes_knife,
+            'High': [c + 2 for c in closes_knife],
+            'Low': [c - 2 for c in closes_knife],
             'Volume': [1000.0] * 240,
         }, index=dates)
-        res_down = analyze(df_down)
-        self.assertIsNotNone(res_down['ema200'])
-        self.assertLess(res_down['mayerMultiple'], 0.85)
-        self.assertIsNotNone(res_down['weeklyRsi'])
-        self.assertEqual(res_down['accumulationZone'], 'deep-value')
-        self.assertGreaterEqual(res_down['accumulationScore'], 75)
+        res_knife = analyze(df_knife)
+        self.assertIsNotNone(res_knife['ema200'])
+        self.assertLess(res_knife['mayerMultiple'], 0.85)
+        self.assertIsNotNone(res_knife['weeklyRsi'])
+        self.assertLessEqual(res_knife['accumulationScore'], 82)
+
+        # Deep value stabilizing: declined below EMA200 then built a base & reclaimed EMA20
+        closes_base = [200.0 - i * 0.42 for i in range(215)] + [110.0 + (i * 0.35) for i in range(25)]
+        df_base = pd.DataFrame({
+            'Close': closes_base,
+            'High': [c + 2 for c in closes_base],
+            'Low': [c - 2 for c in closes_base],
+            'Volume': [1000.0] * 240,
+        }, index=dates)
+        res_base = analyze(df_base)
+        self.assertEqual(res_base['accumulationZone'], 'deep-value')
+        self.assertGreaterEqual(res_base['accumulationScore'], 75)
+        self.assertGreater(res_base['accumulationScore'], res_knife['accumulationScore'])
 
         # Overheated: strong parabolic rally far above EMA200 at 52W high
         closes_up = [100.0 * (1.005 ** i) for i in range(240)]

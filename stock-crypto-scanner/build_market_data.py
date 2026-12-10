@@ -25,7 +25,7 @@ FUNDAMENTAL_KEYS = ('trailingPE', 'forwardPE', 'dividendYield', 'roe', 'marketCa
 
 
 def apply_dca_quality_guardrail(asset: dict) -> dict:
-    """Adjust accumulationScore for fundamental/liquidity quality to avoid value traps."""
+    """Adjust accumulationScore for fundamental, liquidity & RS quality to surface genuine quality DCA picks."""
     base_score = asset.get('accumulationScore')
     if not isinstance(base_score, (int, float)) or isinstance(base_score, bool):
         return asset
@@ -33,17 +33,62 @@ def apply_dca_quality_guardrail(asset: dict) -> dict:
     asset['baseAccumulationScore'] = int(round(raw))
     adj = 0
     warnings = []
+
     roe = asset.get('roe')
+    has_strong_roe = False
     if isinstance(roe, (int, float)) and not isinstance(roe, bool):
         if roe < 0:
-            adj -= 12
+            adj -= 15
             warnings.append('ROE ติดลบ')
-        elif roe >= 15 and asset.get('liquidityPassed'):
+        elif roe < 5:
+            adj -= 3
+        elif roe >= 20:
+            adj += 8
+            has_strong_roe = True
+        elif roe >= 12:
             adj += 5
-    if asset.get('liquidityPassed') is False:
-        adj -= 8
+            has_strong_roe = True
+        else:
+            adj += 2
+
+    pe = asset.get('trailingPE')
+    has_healthy_pe = False
+    if isinstance(pe, (int, float)) and not isinstance(pe, bool):
+        if pe <= 0 or pe > 55:
+            adj -= 8
+            warnings.append('P/E สูงเกิน/ขาดทุน')
+        elif 4 <= pe <= 22:
+            adj += 4
+            has_healthy_pe = True
+        elif pe <= 35:
+            adj += 2
+
+    div = asset.get('dividendYield')
+    has_good_div = False
+    if isinstance(div, (int, float)) and not isinstance(div, bool):
+        if div >= 3.0:
+            adj += 4
+            has_good_div = True
+        elif div >= 1.5:
+            adj += 2
+
+    if asset.get('liquidityPassed') is True:
+        adj += 4
+    elif asset.get('liquidityPassed') is False:
+        adj -= 12
         warnings.append('สภาพคล่องต่ำกว่าเกณฑ์')
-    score = max(0, min(100, int(round(raw + adj))))
+
+    rs60 = asset.get('relativeStrength60')
+    if isinstance(rs60, (int, float)) and not isinstance(rs60, bool):
+        if rs60 >= 5:
+            adj += 4
+        elif rs60 <= -25:
+            adj -= 6
+            warnings.append('อ่อนแอกว่าตลาดมาก')
+
+    # Cap total bonus at +18 so only elite quality + deep value reaches 95-98
+    adj = max(-32, min(18, adj))
+    score = max(0, min(98, int(round(raw + adj))))
     if score >= 75:
         zone, label = 'deep-value', 'สะสมเข้มข้น · Deep Value'
     elif score >= 58:
@@ -52,13 +97,17 @@ def apply_dca_quality_guardrail(asset: dict) -> dict:
         zone, label = 'fair', 'DCA ปกติ · Fair'
     else:
         zone, label = 'overheated', 'ชะลอ/ร้อนแรง · Overheated'
+
     asset['accumulationScore'] = score
     asset['accumulationZone'] = zone
     asset['accumulationLabel'] = label
     if warnings:
         asset['dcaQualityWarning'] = ' · '.join(warnings)
+        asset['dcaQualityTier'] = 'caution'
     else:
         asset.pop('dcaQualityWarning', None)
+        is_high = bool(asset.get('liquidityPassed')) and (has_strong_roe or (has_good_div and has_healthy_pe))
+        asset['dcaQualityTier'] = 'high' if is_high else 'standard'
     return asset
 
 
