@@ -362,21 +362,35 @@ if (typeof document !== 'undefined') {
     container.replaceChildren(wrap);
   }
 
+  const ETF_KEYS = ['BTC', 'ETH', 'SOL', 'XRP'];
   const ETF_META = {
     BTC: { title: '₿ US Spot Bitcoin ETF', sourceLabel: 'Farside BTC ↗', sourceUrl: 'https://farside.co.uk/btc/' },
     ETH: { title: 'Ξ US Spot Ethereum ETF', sourceLabel: 'Farside ETH ↗', sourceUrl: 'https://farside.co.uk/eth/' },
-    XRP: { title: '✕ US Spot XRP ETF', sourceLabel: 'AskClash XRP ↗', sourceUrl: 'https://askclash.ai/tools/xrp-etf-flows' },
+    SOL: { title: '◎ US Spot Solana ETF', sourceLabel: 'Farside SOL ↗', sourceUrl: 'https://farside.co.uk/sol/' },
+    XRP: { title: '✕ US Spot XRP ETF', sourceLabel: 'XRP Insights ↗', sourceUrl: 'https://xrp-insights.com/data' },
   };
   let etfSnapshot = (() => { try { return JSON.parse(localStorage.getItem('ms-etf-flows')); } catch { return null; } })();
   let etfLoading = false;
+  let etfAssetFilter = 'All';
+
+  const fmtShortDate = (iso) => {
+    if (!iso || typeof iso !== 'string') return '—';
+    const parts = iso.split('-');
+    if (parts.length !== 3) return iso;
+    const months = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+    const m = Number(parts[1]) - 1;
+    return `${Number(parts[2])} ${months[m] || parts[1]}`;
+  };
 
   function renderCalEtfFlows() {
     const grid = document.querySelector('#cal-etf-grid');
+    const summaryEl = document.querySelector('#cal-etf-summary');
     const statusEl = document.querySelector('#cal-etf-status');
     if (!grid) return;
 
     if (!etfSnapshot?.assets) {
-      if (statusEl) statusEl.textContent = 'กำลังโหลดข้อมูล BTC · ETH · XRP Spot ETF...';
+      if (statusEl) statusEl.textContent = 'กำลังโหลดข้อมูล BTC · ETH · SOL · XRP Spot ETF...';
+      if (summaryEl) summaryEl.innerHTML = '';
       grid.innerHTML = '<article class="cal-etf-card"><small>กำลังโหลดข้อมูล Crypto ETF Flow...</small></article>';
       return;
     }
@@ -388,7 +402,31 @@ if (typeof document !== 'undefined') {
       statusEl.textContent = `อัปเดตล่าสุด ${updated} น. · ระบบดึงข้อมูลใหม่อัตโนมัติทุก 30 นาที`;
     }
 
-    grid.innerHTML = ['BTC', 'ETH', 'XRP'].map((sym) => {
+    // Combined summary across all available assets
+    if (summaryEl) {
+      let sumLatest = 0, sum5d = 0, sum14d = 0, activeCount = 0;
+      for (const sym of ETF_KEYS) {
+        const fl = etfSnapshot.assets[sym]?.flows;
+        if (fl && Number.isFinite(fl.latestNetFlow)) {
+          sumLatest += fl.latestNetFlow;
+          sum5d += Number(fl.flow5d) || 0;
+          sum14d += Number(fl.flow14d) || 0;
+          activeCount++;
+        }
+      }
+      const moodLabel = sum5d > 50 ? '🟢 สถาบันสะสมสุทธิ (5D Inflow)' : sum5d < -50 ? '🔴 สถาบันลดพอร์ตสุทธิ (5D Outflow)' : '🟡 กระแสเงินสลับเข้า-ออก (Neutral)';
+      summaryEl.innerHTML = activeCount ? `
+        <div class="cal-etf-kpi"><small>รวม ${activeCount} เหรียญ (รอบล่าสุด)</small><b class="${sumLatest >= 0 ? 'change-up' : 'change-down'}">${formatFlowMillions(sumLatest)}</b></div>
+        <div class="cal-etf-kpi"><small>รวม 5 วันทำการล่าสุด</small><b class="${sum5d >= 0 ? 'change-up' : 'change-down'}">${formatFlowMillions(sum5d)}</b></div>
+        <div class="cal-etf-kpi"><small>รวม 14 วันทำการล่าสุด</small><b class="${sum14d >= 0 ? 'change-up' : 'change-down'}">${formatFlowMillions(sum14d)}</b></div>
+        <div class="cal-etf-kpi mood"><small>ทิศทางสถาบันสหรัฐฯ</small><b>${moodLabel}</b></div>
+      ` : '';
+    }
+
+    const keysToShow = etfAssetFilter === 'All' ? ETF_KEYS : [etfAssetFilter];
+    grid.classList.toggle('single-card', keysToShow.length === 1);
+
+    grid.innerHTML = keysToShow.map((sym) => {
       const meta = ETF_META[sym];
       const entry = etfSnapshot.assets[sym] || {};
       const flows = entry.flows;
@@ -396,39 +434,76 @@ if (typeof document !== 'undefined') {
 
       let bodyHtml = '';
       if (flows && Number.isFinite(flows.latestNetFlow)) {
-        const isIn = flows.latestNetFlow >= 0;
+        const latestVal = flows.latestNetFlow;
+        const flowClass = latestVal > 0 ? 'inflow' : latestVal < 0 ? 'outflow' : 'neutral';
+        const flowWord = latestVal > 0 ? 'ไหลเข้าสุทธิ' : latestVal < 0 ? 'ไหลออกสุทธิ' : 'ทรงตัว (0)';
         const streak = Number(flows.streakDays) || 0;
         const streakHtml = streak !== 0
           ? `<span class="etf-streak ${streak > 0 ? 'inflow' : 'outflow'}">${streak > 0 ? `ไหลเข้าติดกัน ${streak} วัน` : `ไหลออกติดกัน ${Math.abs(streak)} วัน`}</span>`
           : '';
         const recent = Array.isArray(flows.recent) ? flows.recent : [];
         const maxAbs = Math.max(1, ...recent.map((r) => Math.abs(Number(r.total) || 0)));
+
+        // Bipolar bar chart (positive up, negative down)
         const barsHtml = recent.length
-          ? `<div class="etf-bars" title="กระแสเงินสุทธิรายวันล่าสุด (US$M)">${recent.map((r) => {
+          ? `<div class="etf-bipolar-chart" title="กราฟแท่งกระแสเงินสุทธิ 14 วันทำการล่าสุด (US$M)">${recent.map((r) => {
               const v = Number(r.total) || 0;
-              const h = Math.max(8, Math.round((Math.abs(v) / maxAbs) * 100));
-              return `<div class="etf-bar-col" title="${esc(r.date)}: ${formatFlowMillions(v)}"><div class="etf-bar ${v >= 0 ? 'inflow' : 'outflow'}" style="height:${h}%"></div></div>`;
+              const pct = Math.max(6, Math.round((Math.abs(v) / maxAbs) * 100));
+              const upBar = v > 0 ? `<div class="etf-bp-bar inflow" style="height:${pct}%"></div>` : '';
+              const dnBar = v < 0 ? `<div class="etf-bp-bar outflow" style="height:${pct}%"></div>` : '';
+              return `<div class="etf-bp-col" title="${esc(r.date)}: ${formatFlowMillions(v)}">
+                <div class="etf-bp-half top">${upBar}</div>
+                <div class="etf-bp-half bottom">${dnBar}</div>
+              </div>`;
             }).join('')}</div>`
           : '';
+
+        // Readable daily table (latest 5 days visible + expandable 14 days)
+        const recentDesc = [...recent].reverse();
+        const renderDayRows = (rows) => rows.map((r) => {
+          const v = Number(r.total) || 0;
+          const cls = v > 0 ? 'change-up' : v < 0 ? 'change-down' : 'etf-zero';
+          const barW = Math.min(100, Math.max(4, Math.round((Math.abs(v) / maxAbs) * 100)));
+          return `<tr>
+            <td>${esc(fmtShortDate(r.date))} <small class="etf-iso-sub">${esc(r.date)}</small></td>
+            <td class="etf-mini-bar-cell"><span class="etf-mini-bar ${v > 0 ? 'inflow' : v < 0 ? 'outflow' : 'neutral'}" style="width:${barW}%"></span></td>
+            <td class="align-right ${cls}"><b>${formatFlowMillions(v)}</b></td>
+          </tr>`;
+        }).join('');
+
+        const tableHtml = recentDesc.length
+          ? `<table class="etf-day-table">
+              <thead><tr><th>วันทำการ</th><th>สัดส่วน</th><th class="align-right">สุทธิ (US$M)</th></tr></thead>
+              <tbody>${renderDayRows(recentDesc.slice(0, 5))}</tbody>
+            </table>
+            ${recentDesc.length > 5 ? `<details class="etf-more-days"><summary>ดูประวัติครบ ${recentDesc.length} วันทำการล่าสุด</summary><table class="etf-day-table"><tbody>${renderDayRows(recentDesc.slice(5))}</tbody></table></details>` : ''}`
+          : '';
+
         const fundChips = (flows.topFunds || [])
           .map((f) => `<span class="etf-fund-chip ${f.flow >= 0 ? 'inflow' : 'outflow'}">${esc(f.ticker)} ${formatFlowMillions(f.flow)}</span>`)
           .join('');
+
+        const pendingNote = flows.pendingDate ? ` · <span class="etf-pending-note">รอปิดยอด ${esc(fmtShortDate(flows.pendingDate))}</span>` : '';
+
         bodyHtml = `
           <div class="etf-card-top">
             <span class="etf-card-title">${meta.title}</span>
             ${streakHtml}
           </div>
-          <div class="etf-big-flow ${isIn ? 'inflow' : 'outflow'}">
-            ${formatFlowMillions(flows.latestNetFlow)}
-            <small>${isIn ? 'ไหลเข้าสุทธิ' : 'ไหลออกสุทธิ'}</small>
+          <div class="etf-big-flow ${flowClass}">
+            ${formatFlowMillions(latestVal)}
+            <small>${flowWord}</small>
           </div>
           <div class="etf-sub-stats">
-            <span>ล่าสุด: ${esc(flows.latestDate || '—')}${flows.stale ? ' (รอบก่อน)' : ''}</span>
-            <span>5 วัน: <b class="${(flows.flow5d || 0) >= 0 ? 'change-up' : 'change-down'}">${formatFlowMillions(flows.flow5d)}</b></span>
-            <span>14 วัน: <b class="${(flows.flow14d || 0) >= 0 ? 'change-up' : 'change-down'}">${formatFlowMillions(flows.flow14d)}</b></span>
+            <span>ปิดยอดล่าสุด: <b>${esc(fmtShortDate(flows.latestDate))}</b> (${esc(flows.latestDate || '—')})${flows.stale ? ' · รอบก่อน' : ''}${pendingNote}</span>
+          </div>
+          <div class="etf-period-pills">
+            <span>5 วันทำการ: <b class="${(flows.flow5d || 0) >= 0 ? 'change-up' : 'change-down'}">${formatFlowMillions(flows.flow5d)}</b></span>
+            <span>14 วันทำการ: <b class="${(flows.flow14d || 0) >= 0 ? 'change-up' : 'change-down'}">${formatFlowMillions(flows.flow14d)}</b></span>
           </div>
           ${barsHtml}
-          ${fundChips ? `<div class="etf-section-label">กองทุนหลัก (รอบล่าสุด)</div><div class="etf-fund-chips">${fundChips}</div>` : ''}`;
+          ${tableHtml}
+          ${fundChips ? `<div class="etf-section-label">กองทุนหลักที่เคลื่อนไหว (รอบล่าสุด)</div><div class="etf-fund-chips">${fundChips}</div>` : ''}`;
       } else {
         bodyHtml = `
           <div class="etf-card-top"><span class="etf-card-title">${meta.title}</span></div>
@@ -497,6 +572,14 @@ if (typeof document !== 'undefined') {
 
   document.querySelectorAll('[data-cal-view]').forEach((btn) => {
     btn.addEventListener('click', () => switchCalView(btn.dataset.calView));
+  });
+
+  document.querySelectorAll('[data-etf-asset]').forEach((pill) => {
+    pill.addEventListener('click', () => {
+      etfAssetFilter = pill.dataset.etfAsset;
+      document.querySelectorAll('[data-etf-asset]').forEach((p) => p.classList.toggle('active', p.dataset.etfAsset === etfAssetFilter));
+      renderCalEtfFlows();
+    });
   });
 
   document.querySelector('#cal-etf-refresh')?.addEventListener('click', loadCalEtfFlows);

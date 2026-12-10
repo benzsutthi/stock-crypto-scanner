@@ -1,5 +1,7 @@
-"""Fetch US Spot Bitcoin, Ethereum & XRP ETF daily net flows (Farside Investors / AskClash) and live ETF market activity (Yahoo Finance)."""
+"""Fetch US Spot Bitcoin, Ethereum, Solana & XRP ETF daily net flows (Farside Investors / XRP Insights) and live ETF market activity (Yahoo Finance)."""
 import argparse
+import csv
+import io
 import json
 import math
 import re
@@ -11,17 +13,21 @@ import requests
 import yfinance as yf
 
 SITE = 'https://benzsutthi.github.io/stock-crypto-scanner'
+ASSET_KEYS = ('BTC', 'ETH', 'SOL', 'XRP')
 FARSIDE_URLS = {
     'BTC': 'https://farside.co.uk/btc/',
     'ETH': 'https://farside.co.uk/eth/',
-    'XRP': 'https://farside.co.uk/xrp/',
+    'SOL': 'https://farside.co.uk/sol/',
 }
+XRP_INSIGHTS_TOTALS_CSV = 'https://xrp-insights.com/data/xrp-etf-totals.csv'
+XRP_INSIGHTS_FLOWS_CSV = 'https://xrp-insights.com/data/xrp-etf-flows.csv'
 ASKCLASH_URLS = {
     'XRP': 'https://askclash.ai/tools/xrp-etf-flows',
 }
 SPOT_ETF_TICKERS = {
     'BTC': ['IBIT', 'FBTC', 'ARKB', 'BITB', 'GBTC'],
     'ETH': ['ETHA', 'FETH', 'ETHE'],
+    'SOL': ['BSOL', 'FSOL', 'GSOL', 'VSOL', 'SOEZ', 'TSOL'],
     'XRP': ['XRP', 'XRPZ', 'XRPC', 'GXRP', 'TOXR', 'XRPR'],
 }
 SUMMARY_LABELS = {'total', 'average', 'maximum', 'minimum', 'date', ''}
@@ -176,6 +182,10 @@ def summarize_flows(records: list[dict], source: str = 'Farside Investors') -> d
     if not records:
         return None
     ordered = sorted(records, key=lambda r: r['date'])
+    pending_date = None
+    while len(ordered) > 1 and ordered[-1]['total'] == 0 and not (ordered[-1].get('funds') or {}):
+        pending_date = ordered.pop()['date']
+
     recent = ordered[-14:]
     latest = ordered[-1]
     flow_5d = round(sum(r['total'] for r in ordered[-5:]), 2)
@@ -196,7 +206,7 @@ def summarize_flows(records: list[dict], source: str = 'Farside Investors') -> d
         reverse=True,
     )[:6]
 
-    return {
+    out = {
         'latestDate': latest['date'],
         'latestNetFlow': latest['total'],
         'flow5d': flow_5d,
@@ -207,6 +217,52 @@ def summarize_flows(records: list[dict], source: str = 'Farside Investors') -> d
         'unit': 'USD_M',
         'source': source,
     }
+    if pending_date:
+        out['pendingDate'] = pending_date
+    return out
+
+
+def parse_xrp_insights_csv(totals_csv: str, flows_csv: str | None = None) -> list[dict]:
+    """Parse XRP Insights official daily totals & per-fund CSV feeds into daily records (US$ millions)."""
+    funds_by_date: dict[str, dict[str, float]] = {}
+    if flows_csv:
+        for row in csv.DictReader(io.StringIO(flows_csv)):
+            iso = (row.get('date') or '').strip()
+            ticker = (row.get('ticker') or '').strip().upper()
+            status = (row.get('flow_status') or '').strip().lower()
+            raw_usd = (row.get('flow_usd') or '').strip()
+            if not iso or not ticker or status in ('initial', 'excluded') or not raw_usd:
+                continue
+            try:
+                val_m = round(float(raw_usd) / 1_000_000, 2)
+            except ValueError:
+                continue
+            if math.isfinite(val_m):
+                funds_by_date.setdefault(iso, {})[ticker] = val_m
+
+    records = []
+    for row in csv.DictReader(io.StringIO(totals_csv or '')):
+        iso = (row.get('date') or '').strip()
+        raw_usd = (row.get('net_flow_usd') or '').strip()
+        row_status = (row.get('row_status') or '').strip().lower()
+        if not iso or not raw_usd:
+            continue
+        try:
+            val_m = round(float(raw_usd) / 1_000_000, 2)
+        except ValueError:
+            continue
+        if not math.isfinite(val_m):
+            continue
+        if row_status == 'provisional' and val_m == 0:
+            continue
+        records.append({
+            'date': iso,
+            'total': val_m,
+            'funds': funds_by_date.get(iso, {}),
+        })
+
+    by_date = {r['date']: r for r in records}
+    return [by_date[d] for d in sorted(by_date)]
 
 
 def parse_askclash_html(html_text: str) -> list[dict]:
@@ -252,31 +308,51 @@ def parse_askclash_html(html_text: str) -> list[dict]:
     return ordered
 
 
+def _http_headers() -> dict[str, str]:
+    return {
+        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+        'Accept': 'text/html,text/csv,application/json,*/*;q=0.8',
+    }
+
+
 def fetch_farside_flows(asset_key: str) -> dict | None:
     url = FARSIDE_URLS[asset_key]
-    headers = {
-        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-    }
-    resp = requests.get(url, headers=headers, timeout=20)
+    resp = requests.get(url, headers=_http_headers(), timeout=20)
     resp.raise_for_status()
     records = parse_farside_html(resp.text)
     return summarize_flows(records, source=f'Farside Investors ({url})')
 
 
+def fetch_xrp_insights_flows() -> dict | None:
+    resp_totals = requests.get(XRP_INSIGHTS_TOTALS_CSV, headers=_http_headers(), timeout=20)
+    resp_totals.raise_for_status()
+    flows_csv = None
+    try:
+        resp_flows = requests.get(XRP_INSIGHTS_FLOWS_CSV, headers=_http_headers(), timeout=20)
+        if resp_flows.ok:
+            flows_csv = resp_flows.text
+    except Exception as err:
+        print(f'XRP Insights per-fund CSV unavailable: {err}')
+    records = parse_xrp_insights_csv(resp_totals.text, flows_csv)
+    return summarize_flows(records, source='XRP Insights (https://xrp-insights.com/data)')
+
+
 def fetch_askclash_flows(asset_key: str) -> dict | None:
     url = ASKCLASH_URLS[asset_key]
-    headers = {
-        'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-    }
-    resp = requests.get(url, headers=headers, timeout=20)
+    resp = requests.get(url, headers=_http_headers(), timeout=20)
     resp.raise_for_status()
     records = parse_askclash_html(resp.text)
     return summarize_flows(records, source=f'AskClash ({url})')
 
 
 def fetch_asset_flows(asset_key: str) -> dict | None:
+    if asset_key == 'XRP':
+        try:
+            data = fetch_xrp_insights_flows()
+            if data:
+                return data
+        except Exception as err:
+            print(f'XRP Insights flow fetch unavailable: {err}')
     if asset_key in ASKCLASH_URLS:
         try:
             data = fetch_askclash_flows(asset_key)
@@ -350,7 +426,7 @@ def build_snapshot(output: Path, previous_path: Path | None = None) -> dict:
         'assets': {},
     }
 
-    for key in ('BTC', 'ETH', 'XRP'):
+    for key in ASSET_KEYS:
         flow_data = None
         flow_error = None
         try:
@@ -375,7 +451,7 @@ def build_snapshot(output: Path, previous_path: Path | None = None) -> dict:
 
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(result, ensure_ascii=False, separators=(',', ':'), allow_nan=False), encoding='utf-8')
-    statuses = ', '.join(f"{k} flows: {'ok' if result['assets'][k]['flows'] else 'none'}" for k in ('BTC', 'ETH', 'XRP'))
+    statuses = ', '.join(f"{k} flows: {'ok' if result['assets'][k]['flows'] else 'none'}" for k in ASSET_KEYS)
     print(f'Saved Crypto ETF flows snapshot ({statuses}).')
     return result
 

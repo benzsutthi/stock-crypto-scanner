@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="style.css?v=ui-v1">
   <link rel="stylesheet" href="screener.css?v=ui-v4">
   <link rel="stylesheet" href="brand.css?v=ui-v1">
-  <link rel="stylesheet" href="calendar.css?v=cal-v2">
+  <link rel="stylesheet" href="calendar.css?v=cal-v3">
   <link rel="icon" type="image/png" href="favicon.png">
 </head>
 <body>
@@ -36,8 +36,8 @@
 
       <section class="cal-heading">
         <span class="eyebrow">MACRO ECONOMIC CALENDAR &amp; CRYPTO ETF FLOWS · BANGKOK TIME (UTC+7)</span>
-        <h1>ปฏิทินเศรษฐกิจ &amp; ETF Flow<br><span>Fed · Non-Farm · CPI · BTC · ETH · XRP</span></h1>
-        <p>ติดตามกำหนดประกาศตัวเลขเศรษฐกิจสำคัญเวลาไทย ปฏิทินสด TradingView และกระแสเงินไหลเข้า-ไหลออก US Spot Crypto ETF (BTC · ETH · XRP) เลือกเปิดดูได้จากแถบด้านล่าง</p>
+        <h1>ปฏิทินเศรษฐกิจ &amp; ETF Flow<br><span>Fed · Non-Farm · BTC · ETH · SOL · XRP</span></h1>
+        <p>ติดตามกำหนดประกาศตัวเลขเศรษฐกิจสำคัญเวลาไทย ปฏิทินสด TradingView และกระแสเงินไหลเข้า-ไหลออก US Spot Crypto ETF (BTC · ETH · SOL · XRP) เลือกเปิดดูได้จากแถบด้านล่าง</p>
       </section>
 
       <section class="cal-countdown-grid" id="cal-countdown-grid" aria-label="เหตุการณ์สำคัญที่ใกล้จะถึง">
@@ -46,7 +46,7 @@
 
       <div class="cal-view-tabs" role="tablist" aria-label="มุมมองปฏิทิน">
         <button type="button" class="mode-btn active" role="tab" aria-selected="true" data-cal-view="schedule">📅 ตารางประกาศสำคัญ (เวลาไทย)</button>
-        <button type="button" class="mode-btn" role="tab" aria-selected="false" data-cal-view="etf">📊 Crypto ETF Flow (BTC · ETH · XRP)</button>
+        <button type="button" class="mode-btn" role="tab" aria-selected="false" data-cal-view="etf">📊 Crypto ETF Flow (BTC · ETH · SOL · XRP)</button>
         <button type="button" class="mode-btn" role="tab" aria-selected="false" data-cal-view="live">🌐 ปฏิทินสด TradingView (Actual / Forecast)</button>
       </div>
 
@@ -118,17 +118,25 @@
         <div class="cal-etf-head">
           <div>
             <h2>📊 US Spot Crypto ETF Flows · เงินไหลเข้า/ไหลออก (US$M)</h2>
-            <small id="cal-etf-status">กำลังโหลดข้อมูล BTC · ETH · XRP Spot ETF (อัปเดตอัตโนมัติทุก 30 นาที)...</small>
+            <small id="cal-etf-status">กำลังโหลดข้อมูล BTC · ETH · SOL · XRP Spot ETF (อัปเดตอัตโนมัติทุก 30 นาที)...</small>
           </div>
           <div class="cal-etf-actions">
             <button type="button" class="refresh-btn" id="cal-etf-refresh"><span>↻</span> รีเฟรชข้อมูล</button>
           </div>
         </div>
+        <div id="cal-etf-summary" class="cal-etf-summary"></div>
+        <div class="cal-filter-pills cal-etf-filters" role="group" aria-label="เลือกดูเหรียญ ETF">
+          <button type="button" class="cal-pill active" data-etf-asset="All">ทั้งหมด (4 เหรียญ)</button>
+          <button type="button" class="cal-pill" data-etf-asset="BTC">₿ Bitcoin</button>
+          <button type="button" class="cal-pill" data-etf-asset="ETH">Ξ Ethereum</button>
+          <button type="button" class="cal-pill" data-etf-asset="SOL">◎ Solana</button>
+          <button type="button" class="cal-pill" data-etf-asset="XRP">✕ XRP</button>
+        </div>
         <div id="cal-etf-grid" class="cal-etf-grid">
           <article class="cal-etf-card"><small>กำลังโหลดข้อมูล Crypto ETF Flow...</small></article>
         </div>
         <p class="cal-etf-note">
-          💡 <b>วิธีอ่านกระแสเงิน ETF คู่กับปฏิทินเศรษฐกิจ:</b> เงินไหลเข้าสุทธิต่อเนื่อง (Inflow Streak) บ่งชี้แรงซื้อสถาบันผ่านกองทุน Spot ETF สหรัฐ · ช่วงก่อน/หลังประกาศ FOMC, CPI หรือ Non-Farm มักเกิดความผันผวนของกระแสเงินเข้า-ออกแรงเป็นพิเศษ · แหล่งข้อมูล: Farside Investors (BTC, ETH), AskClash (XRP) และ Yahoo Finance
+          💡 <b>วิธีอ่านกระแสเงิน ETF คู่กับปฏิทินเศรษฐกิจ:</b> แสดงยอดวันทำการล่าสุดที่ปิดสรุปแล้ว (ข้ามวันที่กองทุนยังไม่รายงานยอด) · เงินไหลเข้าสุทธิต่อเนื่อง (Inflow Streak) บ่งชี้แรงซื้อสถาบันผ่านกองทุน Spot ETF สหรัฐ · แหล่งข้อมูล: Farside Investors (BTC, ETH, SOL), XRP Insights (XRP) และ Yahoo Finance
         </p>
       </section>
 
@@ -155,6 +163,6 @@
     <a class="mobile-tab" href="average-cost.html"><span>∑</span><small>CostPilot</small></a>
   </nav>
 
-  <script src="calendar.js?v=cal-v2"></script>
+  <script src="calendar.js?v=cal-v3"></script>
 </body>
 </html>
