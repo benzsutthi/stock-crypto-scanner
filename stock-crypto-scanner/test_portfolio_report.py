@@ -64,10 +64,17 @@ class PortfolioReportTest(unittest.TestCase):
         dt_night = datetime(2026, 11, 28, 17, 25, tzinfo=timezone.utc)
         self.assertFalse(check_or_wait_schedule_time(now=dt_night))
 
-    def test_check_or_wait_schedule_time_afternoon_skipped(self):
-        # 15:30 Bangkok (08:30 UTC) - outside morning window
-        dt_afternoon = datetime(2026, 11, 29, 8, 30, tzinfo=timezone.utc)
-        self.assertFalse(check_or_wait_schedule_time(now=dt_afternoon))
+    def test_check_or_wait_schedule_time_evening_skipped(self):
+        # 19:30 Bangkok (12:30 UTC) - outside 06:00-18:00 daily window
+        dt_evening = datetime(2026, 11, 29, 12, 30, tzinfo=timezone.utc)
+        self.assertFalse(check_or_wait_schedule_time(now=dt_evening))
+
+    def test_check_or_wait_schedule_time_delayed_afternoon_proceeds(self):
+        # 13:20 Bangkok (06:20 UTC) - GitHub Actions cron delay still delivers report once
+        dt_delayed = datetime(2026, 11, 29, 6, 20, tzinfo=timezone.utc)
+        mock_sleep = MagicMock()
+        self.assertTrue(check_or_wait_schedule_time(now=dt_delayed, sleep_fn=mock_sleep))
+        self.assertEqual(mock_sleep.call_count, 0)
 
     def test_check_or_wait_schedule_time_wakes_early_and_sleeps(self):
         # 07:35 Bangkok (00:35 UTC)

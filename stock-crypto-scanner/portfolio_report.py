@@ -327,8 +327,8 @@ def check_or_wait_schedule_time(
     target_minute: int = 0,
     min_hour: int = 6,
     min_minute: int = 0,
-    max_hour: int = 10,
-    max_minute: int = 30,
+    max_hour: int = 18,
+    max_minute: int = 0,
     sleep_fn=time.sleep,
 ) -> bool:
     """Check timing for scheduled GitHub Actions runs.
@@ -336,7 +336,7 @@ def check_or_wait_schedule_time(
     Returns True if execution should proceed, False if skipped.
     If waking up before target_hour:target_minute (between min_hour:min_minute and target),
     sleeps until target time so data is fetched and sent exactly at 08:00 Bangkok.
-    If waking up outside the allowable window (e.g. night or late afternoon), skips.
+    If waking up outside the allowable window (06:00-18:00 Bangkok), skips.
     """
     current_utc = now or datetime.now(timezone.utc)
     local = current_utc.astimezone(BANGKOK)
@@ -346,7 +346,7 @@ def check_or_wait_schedule_time(
     end_window = local.replace(hour=max_hour, minute=max_minute, second=0, microsecond=0)
 
     if local < start_window or local > end_window:
-        print(f"Scheduled run at {local.strftime('%H:%M:%S')} Bangkok is outside morning window ({min_hour:02d}:{min_minute:02d}-{max_hour:02d}:{max_minute:02d}); skipped.")
+        print(f"Scheduled run at {local.strftime('%H:%M:%S')} Bangkok is outside daily window ({min_hour:02d}:{min_minute:02d}-{max_hour:02d}:{max_minute:02d}); skipped.")
         return False
 
     if local < target_time:
