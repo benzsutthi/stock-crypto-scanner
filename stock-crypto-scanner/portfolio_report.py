@@ -20,8 +20,16 @@ SITE = 'https://benzsutthi.github.io/stock-crypto-scanner'
 BANGKOK = ZoneInfo('Asia/Bangkok')
 
 
+SUMMARY_ROW_RE = re.compile(r'^(total|subtotal|grand\s*total|sum|รวม|ยอดรวม|สรุป)$', re.I)
+
+
 def parse_sheet_csv_url(url: str) -> str:
     raw = (url or '').strip()
+    pub_match = re.search(r'/spreadsheets/d/e/([a-zA-Z0-9-_]+)', raw)
+    if pub_match:
+        gid_match = re.search(r'[?#&]gid=(\d+)', raw)
+        gid_part = f'gid={gid_match.group(1)}&single=true&' if gid_match else ''
+        return f'https://docs.google.com/spreadsheets/d/e/{pub_match.group(1)}/pub?{gid_part}output=csv'
     m = re.search(r'/spreadsheets/d/([a-zA-Z0-9-_]+)', raw)
     if not m:
         raise ValueError('Invalid Google Sheets URL')
@@ -45,26 +53,40 @@ def _num(val) -> float | None:
 
 
 def parse_portfolio_csv(csv_text: str) -> dict:
-    reader = csv.reader(io.StringIO(csv_text))
+    clean_text = (csv_text or '').lstrip('\ufeff').lstrip()
+    if re.match(r'^(<!doctype\s+html|<html)', clean_text, re.I):
+        raise ValueError('Google Sheets returned an HTML/login page instead of CSV (check Anyone with the link sharing)')
+    reader = csv.reader(io.StringIO(clean_text))
     rows = [r for r in reader if any(c.strip() for c in r)]
     if len(rows) < 2:
         raise ValueError('Portfolio CSV is empty')
 
     headers = [h.strip().lower() for h in rows[0]]
-    def find_col(*needles):
-        for i, h in enumerate(headers):
-            if any(n in h for n in needles):
-                return i
+    def find_col(*matchers):
+        for matcher in matchers:
+            for i, h in enumerate(headers):
+                if matcher(h):
+                    return i
         return -1
 
-    idx_ticker = find_col('ticker', 'symbol')
-    idx_class = find_col('asset class', 'market')
-    idx_qty = find_col('shares', 'units', 'qty', 'quantity')
-    idx_cost = find_col('avg invest', 'cost')
-    idx_price = find_col('current price', 'price')
-    idx_val_thb = find_col('current value thb')
-    idx_cost_thb = find_col('total invest costthb', 'costthb')
-    idx_pnl_pct = find_col('profit/loss (%)')
+    idx_ticker = find_col(lambda h: h in ('ticker', 'symbol'), lambda h: 'ticker' in h or 'symbol' in h)
+    idx_class = find_col(lambda h: 'asset class' in h, lambda h: 'market' in h or 'category' in h)
+    idx_qty = find_col(lambda h: 'shares' in h or 'units' in h, lambda h: 'qty' in h or 'quantity' in h)
+    idx_cost = find_col(
+        lambda h: any(k in h for k in ('avg invest', 'avg cost', 'average cost', 'cost/unit')),
+        lambda h: 'cost' in h and 'total' not in h and 'costthb' not in h,
+    )
+    idx_price = find_col(
+        lambda h: 'current price' in h,
+        lambda h: 'market price' in h or 'last price' in h,
+        lambda h: h == 'price',
+    )
+    idx_val_thb = find_col(lambda h: 'current value thb' in h, lambda h: 'value thb' in h)
+    idx_cost_thb = find_col(
+        lambda h: 'total invest costthb' in h or 'costthb' in h,
+        lambda h: 'total cost' in h and 'thb' in h,
+    )
+    idx_pnl_pct = find_col(lambda h: 'profit/loss (%)' in h)
 
     if idx_ticker == -1 or idx_qty == -1 or idx_cost == -1:
         raise ValueError('Required columns (Ticker, Shares/Units, avg invest) not found')
@@ -75,7 +97,7 @@ def parse_portfolio_csv(csv_text: str) -> dict:
         if idx_ticker >= len(cols):
             continue
         raw_ticker = cols[idx_ticker].strip()
-        if not raw_ticker:
+        if not raw_ticker or SUMMARY_ROW_RE.match(raw_ticker):
             continue
         qty = _num(cols[idx_qty]) if idx_qty < len(cols) else None
         cost = _num(cols[idx_cost]) if idx_cost < len(cols) else None
@@ -90,7 +112,7 @@ def parse_portfolio_csv(csv_text: str) -> dict:
 
         symbol = raw_ticker.upper()
         currency = 'THB'
-        if re.search(r'us', asset_class, re.I) or re.search(r'\s+US$', raw_ticker, re.I):
+        if re.search(r'\bus\b', asset_class, re.I) or re.search(r'\s+US$', raw_ticker, re.I):
             currency = 'USD'
             symbol = re.sub(r'\s+US$', '', symbol).strip()
         elif re.search(r'crypto', asset_class, re.I):
@@ -359,6 +381,24 @@ def check_or_wait_schedule_time(
     return True
 
 
+def fetch_sheet_csv(csv_url: str, timeout: int = 30) -> str:
+    last_err = None
+    for attempt in range(3):
+        try:
+            resp = requests.get(csv_url, timeout=timeout)
+            if resp.status_code >= 500 and attempt < 2:
+                time.sleep(2 ** (attempt + 1))
+                continue
+            resp.raise_for_status()
+            return resp.text
+        except (requests.Timeout, requests.ConnectionError) as err:
+            last_err = err
+            if attempt == 2:
+                raise
+            time.sleep(2 ** (attempt + 1))
+    raise last_err or RuntimeError('Failed to fetch Google Sheets CSV')
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--dry-run', action='store_true')
@@ -393,9 +433,9 @@ def main():
     report_date = now.astimezone(BANGKOK).date().isoformat()
 
     csv_url = parse_sheet_csv_url(sheet_url)
-    resp = requests.get(csv_url, timeout=30)
-    resp.raise_for_status()
-    summary = parse_portfolio_csv(resp.text)
+    csv_text = fetch_sheet_csv(csv_url, timeout=30)
+    summary = parse_portfolio_csv(csv_text)
+    print(f"Fetched {len(summary['items'])} holdings from Google Sheets (USD/THB ~{summary['usd_thb']}).")
     flex_msg = build_portfolio_flex(summary, now=now)
 
     if dry:

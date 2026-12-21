@@ -101,6 +101,25 @@ class PortfolioReportTest(unittest.TestCase):
         self.assertTrue(res)
         self.assertEqual(mock_sleep.call_count, 0)
 
+    def test_parse_sheet_hardening(self):
+        self.assertEqual(
+            parse_sheet_csv_url('https://docs.google.com/spreadsheets/d/e/2PACX-SAMPLE123/pubhtml?gid=555&single=true'),
+            'https://docs.google.com/spreadsheets/d/e/2PACX-SAMPLE123/pub?gid=555&single=true&output=csv',
+        )
+        with self.assertRaises(ValueError):
+            parse_portfolio_csv('<!DOCTYPE html><html><body>Sign in</body></html>')
+        tricky = '\n'.join([
+            '\ufeffTicker,Asset Class,Total invest CostTHB,Shares/Units,avg invest,Market Price',
+            'WHART,REIT Trust,10000,1000,10,11',
+            'Total,,10000,1000,10,11',
+        ])
+        summary = parse_portfolio_csv(tricky)
+        self.assertEqual(len(summary['items']), 1)
+        self.assertEqual(summary['items'][0]['symbol'], 'WHART')
+        self.assertEqual(summary['items'][0]['cost'], 10.0)
+        self.assertEqual(summary['items'][0]['currency'], 'THB')
+        self.assertEqual(summary['items'][0]['price'], 11.0)
+
 
 if __name__ == '__main__':
     unittest.main()

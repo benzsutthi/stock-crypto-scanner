@@ -11,7 +11,7 @@
   <link rel="stylesheet" href="style.css?v=ui-v1">
   <link rel="stylesheet" href="screener.css?v=ui-v4">
   <link rel="stylesheet" href="brand.css?v=ui-v1">
-  <link rel="stylesheet" href="portfolio.css?v=ui-v3">
+  <link rel="stylesheet" href="portfolio.css?v=ui-v4">
   <link rel="icon" type="image/png" href="favicon.png">
 </head>
 <body>
@@ -46,9 +46,12 @@
         </div>
       </section>
 
-      <div class="portfolio-view-tabs" role="tablist" aria-label="มุมมองหน้าพอร์ต">
-        <button type="button" class="mode-btn active" role="tab" aria-selected="true" data-port-view="overview">💼 พอร์ตของฉัน</button>
-        <button type="button" class="mode-btn" role="tab" aria-selected="false" data-port-view="dca">🌱 Smart DCA Plan <span id="dca-drift-badge" class="dca-tab-badge" hidden></span></button>
+      <div class="portfolio-tabs-row">
+        <div class="portfolio-view-tabs" role="tablist" aria-label="มุมมองหน้าพอร์ต">
+          <button type="button" class="mode-btn active" role="tab" aria-selected="true" data-port-view="overview">💼 พอร์ตของฉัน</button>
+          <button type="button" class="mode-btn" role="tab" aria-selected="false" data-port-view="dca">🌱 Smart DCA Plan <span id="dca-drift-badge" class="dca-tab-badge" hidden></span></button>
+        </div>
+        <span id="quick-sync-status" class="quick-sync-status" role="status"></span>
       </div>
 
       <section id="portfolio-settings-panel" class="portfolio-settings-drawer" hidden>
@@ -225,6 +228,6 @@
     <a class="mobile-tab" href="calendar.html"><span>📅</span><small>ปฏิทิน</small></a>
     <a class="mobile-tab" href="average-cost.html"><span>∑</span><small>CostPilot</small></a>
   </nav>
-  <script src="portfolio.js?v=portfolio-v8"></script>
+  <script src="portfolio.js?v=portfolio-v9"></script>
 </body>
 </html>

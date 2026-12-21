@@ -137,6 +137,14 @@ function calculatePortfolio(holdings, options = {}) {
 
 function parseGoogleSheetUrl(inputUrl) {
   const raw = String(inputUrl || '').trim();
+  if (!raw) throw new Error('ลิงก์ Google Sheets ไม่ถูกต้อง');
+  // Support "Publish to web" URLs (/spreadsheets/d/e/2PACX-.../pub...)
+  const pubMatch = raw.match(/\/spreadsheets\/d\/e\/([a-zA-Z0-9-_]+)/);
+  if (pubMatch) {
+    const gidMatch = raw.match(/[?#&]gid=(\d+)/);
+    const gidPart = gidMatch ? `gid=${gidMatch[1]}&single=true&` : '';
+    return `https://docs.google.com/spreadsheets/d/e/${pubMatch[1]}/pub?${gidPart}output=csv`;
+  }
   const idMatch = raw.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
   if (!idMatch) throw new Error('ลิงก์ Google Sheets ไม่ถูกต้อง');
   const gidMatch = raw.match(/[?#&]gid=(\d+)/);
@@ -145,14 +153,15 @@ function parseGoogleSheetUrl(inputUrl) {
 }
 
 function parseCsvRows(text) {
+  const clean = String(text || '').replace(/^\uFEFF/, '');
   const rows = [];
   let row = [];
   let field = '';
   let inQuotes = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i];
     if (inQuotes) {
-      if (ch === '"' && text[i + 1] === '"') {
+      if (ch === '"' && clean[i + 1] === '"') {
         field += '"';
         i++;
       } else if (ch === '"') {
@@ -166,7 +175,7 @@ function parseCsvRows(text) {
       row.push(field.trim());
       field = '';
     } else if (ch === '\n' || ch === '\r') {
-      if (ch === '\r' && text[i + 1] === '\n') i++;
+      if (ch === '\r' && clean[i + 1] === '\n') i++;
       row.push(field.trim());
       if (row.some((c) => c !== '')) rows.push(row);
       row = [];
@@ -188,19 +197,36 @@ function parseNum(val) {
   return Number.isFinite(n) ? n : NaN;
 }
 
+function findHeaderIndex(headers, matchers) {
+  for (const fn of matchers) {
+    const idx = headers.findIndex(fn);
+    if (idx !== -1) return idx;
+  }
+  return -1;
+}
+
+const SUMMARY_ROW_RE = /^(total|subtotal|grand\s*total|sum|รวม|ยอดรวม|สรุป)$/i;
+
 function parsePortfolioCsv(csvText) {
-  const rows = parseCsvRows(csvText);
+  const trimmed = String(csvText || '').replace(/^\uFEFF/, '').trimStart();
+  if (/^<!doctype\s+html|^<html/i.test(trimmed)) {
+    throw new Error('Google Sheets ส่งหน้าเว็บ/หน้า Login กลับมา (กรุณาเปิดแชร์แบบ Anyone with the link)');
+  }
+  const rows = parseCsvRows(trimmed);
   if (rows.length < 2) throw new Error('ไม่พบข้อมูลใน Google Sheets');
-  const headers = rows[0].map((h) => h.toLowerCase());
+  const headers = rows[0].map((h) => h.trim().toLowerCase());
   const idx = {
-    ticker: headers.findIndex((h) => h.includes('ticker') || h.includes('symbol')),
-    assetClass: headers.findIndex((h) => h.includes('asset class') || h.includes('market')),
-    qty: headers.findIndex((h) => h.includes('shares') || h.includes('units') || h.includes('qty') || h.includes('quantity')),
-    cost: headers.findIndex((h) => h.includes('avg invest') || h.includes('cost')),
-    price: headers.findIndex((h) => h.includes('current price') || h === 'price'),
-    valueThb: headers.findIndex((h) => h.includes('current value thb')),
-    costThb: headers.findIndex((h) => h.includes('total invest costthb') || h.includes('costthb')),
-    targetPct: headers.findIndex((h) => h.includes('target')),
+    ticker: findHeaderIndex(headers, [(h) => h === 'ticker' || h === 'symbol', (h) => h.includes('ticker') || h.includes('symbol')]),
+    assetClass: findHeaderIndex(headers, [(h) => h.includes('asset class'), (h) => h.includes('market') || h.includes('category')]),
+    qty: findHeaderIndex(headers, [(h) => h.includes('shares') || h.includes('units'), (h) => h.includes('qty') || h.includes('quantity')]),
+    cost: findHeaderIndex(headers, [
+      (h) => h.includes('avg invest') || h.includes('avg cost') || h.includes('average cost') || h.includes('cost/unit'),
+      (h) => h.includes('cost') && !h.includes('total') && !h.includes('costthb'),
+    ]),
+    price: findHeaderIndex(headers, [(h) => h.includes('current price'), (h) => h.includes('market price') || h.includes('last price'), (h) => h === 'price']),
+    valueThb: findHeaderIndex(headers, [(h) => h.includes('current value thb'), (h) => h.includes('value thb')]),
+    costThb: findHeaderIndex(headers, [(h) => h.includes('total invest costthb') || h.includes('costthb'), (h) => h.includes('total cost') && h.includes('thb')]),
+    targetPct: findHeaderIndex(headers, [(h) => h.includes('target')]),
   };
   if (idx.ticker === -1 || idx.qty === -1 || idx.cost === -1) {
     throw new Error('ไม่พบคอลัมน์ Ticker, Shares/Units หรือ avg invest ในชีต');
@@ -212,7 +238,7 @@ function parsePortfolioCsv(csvText) {
   for (let r = 1; r < rows.length; r++) {
     const cols = rows[r];
     const rawTicker = (cols[idx.ticker] || '').trim();
-    if (!rawTicker) continue;
+    if (!rawTicker || SUMMARY_ROW_RE.test(rawTicker)) continue;
 
     const quantity = parseNum(cols[idx.qty]);
     const cost = parseNum(cols[idx.cost]);
@@ -229,11 +255,11 @@ function parsePortfolioCsv(csvText) {
     let currency = 'THB';
     let symbol = rawTicker.toUpperCase();
 
-    if (/us/i.test(assetClass) || /\s+US$/i.test(rawTicker)) {
+    if (/\bus\b/i.test(assetClass) || /\s+US$/i.test(rawTicker)) {
       market = 'US';
       currency = 'USD';
       symbol = symbol.replace(/\s+US$/i, '').trim();
-    } else if (/th/i.test(assetClass)) {
+    } else if (/\bth\b|thai|thfund/i.test(assetClass)) {
       market = /fund/i.test(assetClass) ? 'Other' : 'Thai';
       currency = 'THB';
     } else if (/crypto/i.test(assetClass)) {
@@ -432,6 +458,7 @@ if (typeof document !== 'undefined') {
   let settings = loadJson(SETTINGS_KEY, { baseCurrency: 'THB', usdThbRate: 34.5, weightBy: 'value', privacyMode: false });
   let sheetConfig = loadJson(SHEET_AUTO_KEY, { enabled: true, intervalMs: 300000 });
   let priceMap = {};
+  let liveFxLoaded = false;
   let activeGroupFilter = 'ALL';
 
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -760,6 +787,7 @@ if (typeof document !== 'undefined') {
         const fxRate = Number(idxSnap?.fx?.USDTHB?.rate);
         if (Number.isFinite(fxRate) && fxRate > 15 && fxRate < 80) {
           settings.usdThbRate = Number(fxRate.toFixed(2));
+          liveFxLoaded = true;
           if (rateInput) rateInput.value = settings.usdThbRate;
           saveJson(SETTINGS_KEY, settings);
           liveFxNote = ` · USD/THB ${settings.usdThbRate.toFixed(2)}`;
@@ -817,7 +845,8 @@ if (typeof document !== 'undefined') {
       localStorage.removeItem(SHEET_AUTO_KEY);
     } catch {}
     if (sheetUrlInput) sheetUrlInput.value = '';
-    if (sheetStatus) sheetStatus.textContent = 'ล้างข้อมูลพอร์ตและลิงก์ส่วนตัวในเบราว์เซอร์แล้ว';
+    scheduleSheetRefresh();
+    setSyncStatus('ล้างข้อมูลพอร์ตและลิงก์ส่วนตัวในเบราว์เซอร์แล้ว', '');
     renderPortfolio();
   });
 
@@ -833,9 +862,28 @@ if (typeof document !== 'undefined') {
 
   const sheetUrlInput = document.querySelector('#gsheet-url');
   const sheetStatus = document.querySelector('#gsheet-status');
+  const quickSyncStatus = document.querySelector('#quick-sync-status');
   const syncSheetBtn = document.querySelector('#sync-gsheet');
+  const settingsPanel = document.querySelector('#portfolio-settings-panel');
+  const toggleSettingsBtn = document.querySelector('#toggle-settings');
+  const quickSyncBtn = document.querySelector('#quick-sync-gsheet');
   const sheetAutoCheck = document.querySelector('#gsheet-auto');
   const sheetIntervalSelect = document.querySelector('#gsheet-interval');
+
+  function setSettingsOpen(open) {
+    if (!settingsPanel) return;
+    settingsPanel.hidden = !open;
+    toggleSettingsBtn?.setAttribute('aria-expanded', String(Boolean(open)));
+    toggleSettingsBtn?.classList.toggle('active', Boolean(open));
+  }
+
+  function setSyncStatus(message, kind = '') {
+    if (sheetStatus) sheetStatus.textContent = message;
+    if (quickSyncStatus) {
+      quickSyncStatus.textContent = message;
+      quickSyncStatus.className = `quick-sync-status${kind ? ` ${kind}` : ''}`;
+    }
+  }
 
   if (sheetUrlInput) {
     const savedUrl = loadJson(SHEET_URL_KEY, '');
@@ -853,23 +901,32 @@ if (typeof document !== 'undefined') {
     if (sheetSyncInFlight) return sheetSyncInFlight;
     const rawUrl = sheetUrlInput.value.trim();
     if (!rawUrl) {
-      if (sheetStatus) sheetStatus.textContent = 'กรุณาวางลิงก์ Google Sheets ของคุณ (เก็บเฉพาะในเบราว์เซอร์นี้)';
+      setSyncStatus('กรุณาวางลิงก์ Google Sheets ของคุณ (เก็บเฉพาะในเบราว์เซอร์นี้)', 'error');
       return;
     }
     syncSheetBtn.disabled = true;
-    if (sheetStatus) sheetStatus.textContent = 'กำลังดึงข้อมูลจาก Google Sheets...';
+    if (quickSyncBtn) {
+      quickSyncBtn.disabled = true;
+      quickSyncBtn.textContent = '⏳ กำลังซิงก์...';
+    }
+    setSyncStatus('กำลังดึงข้อมูลจาก Google Sheets...', '');
     sheetSyncInFlight = (async () => {
       try {
         const csvUrl = parseGoogleSheetUrl(rawUrl);
-        saveJson(SHEET_URL_KEY, rawUrl);
-        const response = await fetch(csvUrl, { cache: 'no-store' });
+        const fetchOpts = { cache: 'no-store' };
+        if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+          fetchOpts.signal = AbortSignal.timeout(20000);
+        }
+        const response = await fetch(csvUrl, fetchOpts);
         if (!response.ok) throw new Error(`HTTP ${response.status} (ตรวจสอบว่าเปิดแชร์ลิงก์แบบ Anyone with the link)`);
         const csvText = await response.text();
         const { holdings: imported, inferredUsdThbRate } = parsePortfolioCsv(csvText);
         if (!imported.length) throw new Error('ไม่พบรายการที่มีจำนวนและต้นทุน > 0');
+        // Save URL only after fetch and CSV parsing succeed so bad edits cannot overwrite a working link
+        saveJson(SHEET_URL_KEY, rawUrl);
         holdings = imported;
         saveJson(STORAGE_KEY, holdings);
-        if (inferredUsdThbRate) {
+        if (!liveFxLoaded && inferredUsdThbRate) {
           settings.usdThbRate = inferredUsdThbRate;
           rateInput.value = inferredUsdThbRate;
           saveJson(SETTINGS_KEY, settings);
@@ -877,13 +934,22 @@ if (typeof document !== 'undefined') {
         lastSheetSyncAt = Date.now();
         renderPortfolio();
         const nextMins = Math.round((sheetConfig.intervalMs || 300000) / 60000);
-        if (sheetStatus) {
-          sheetStatus.textContent = `ซิงก์สำเร็จ ${imported.length} สินทรัพย์ (${new Date().toLocaleTimeString('th-TH')})${sheetConfig.enabled ? ` · รีเฟรชอัตโนมัติทุก ${nextMins} นาที` : ''}`;
-        }
+        setSyncStatus(
+          `ซิงก์สำเร็จ ${imported.length} สินทรัพย์ (${new Date().toLocaleTimeString('th-TH')})${sheetConfig.enabled ? ` · อัตโนมัติทุก ${nextMins} นาที` : ''}`,
+          'ok'
+        );
       } catch (err) {
-        if (sheetStatus) sheetStatus.textContent = `ดึงข้อมูลไม่สำเร็จ: ${err.message}`;
+        const msg = err?.name === 'TimeoutError'
+          ? 'หมดเวลาเชื่อมต่อ Google Sheets (กรุณาลองใหม่)'
+          : err?.message || 'ไม่สามารถเชื่อมต่อได้';
+        setSyncStatus(`ดึงข้อมูลไม่สำเร็จ: ${msg}`, 'error');
+        setSettingsOpen(true);
       } finally {
         syncSheetBtn.disabled = false;
+        if (quickSyncBtn) {
+          quickSyncBtn.disabled = false;
+          quickSyncBtn.textContent = '↻ ซิงก์พอร์ต';
+        }
         sheetSyncInFlight = null;
       }
     })();
@@ -925,17 +991,6 @@ if (typeof document !== 'undefined') {
     }
   });
 
-  const settingsPanel = document.querySelector('#portfolio-settings-panel');
-  const toggleSettingsBtn = document.querySelector('#toggle-settings');
-  const quickSyncBtn = document.querySelector('#quick-sync-gsheet');
-
-  function setSettingsOpen(open) {
-    if (!settingsPanel) return;
-    settingsPanel.hidden = !open;
-    toggleSettingsBtn?.setAttribute('aria-expanded', String(Boolean(open)));
-    toggleSettingsBtn?.classList.toggle('active', Boolean(open));
-  }
-
   toggleSettingsBtn?.addEventListener('click', () => {
     setSettingsOpen(Boolean(settingsPanel?.hidden));
   });
@@ -944,7 +999,7 @@ if (typeof document !== 'undefined') {
     if (!sheetUrlInput?.value.trim()) {
       setSettingsOpen(true);
       sheetUrlInput?.focus();
-      if (sheetStatus) sheetStatus.textContent = 'กรุณาวางลิงก์ Google Sheets ด้านล่างแล้วกดซิงก์';
+      setSyncStatus('กรุณาวางลิงก์ Google Sheets ด้านล่างแล้วกดซิงก์', 'error');
       return;
     }
     syncFromGoogleSheet();

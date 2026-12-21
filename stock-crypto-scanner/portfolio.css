@@ -680,17 +680,40 @@
   color: var(--lime);
 }
 
+.portfolio-tabs-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
 .portfolio-view-tabs {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
-  margin-bottom: 16px;
   padding: 6px;
   border-radius: 10px;
   border: 1px solid var(--line);
   background: var(--panel);
   width: fit-content;
   max-width: 100%;
+}
+
+.quick-sync-status {
+  font-size: 12px;
+  color: var(--muted);
+  min-height: 16px;
+}
+
+.quick-sync-status.error {
+  color: #ff8e8e;
+  font-weight: 600;
+}
+
+.quick-sync-status.ok {
+  color: var(--lime);
 }
 
 .dca-tab-badge {

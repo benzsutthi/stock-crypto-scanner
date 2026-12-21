@@ -148,4 +148,29 @@ const btcPure = purePlan.recommendations.find((r) => r.symbol === 'BTC').buyBase
 const btcSmart = smartPlan.recommendations.find((r) => r.symbol === 'BTC').buyBase;
 assert.ok(btcSmart > btcPure, 'Smart DCA should allocate more to deep-value BTC than pure rebalance');
 
-console.log('Portfolio: multi-currency allocation, group breakdown, live P&L fallback, Google Sheets CSV, Target % and Smart DCA Rebalancer passed');
+// 6. Google Sheets fetch & CSV parsing hardening
+assert.strictEqual(
+  parseGoogleSheetUrl('https://docs.google.com/spreadsheets/d/e/2PACX-SAMPLE123/pubhtml?gid=555&single=true'),
+  'https://docs.google.com/spreadsheets/d/e/2PACX-SAMPLE123/pub?gid=555&single=true&output=csv'
+);
+assert.strictEqual(
+  parseGoogleSheetUrl('https://docs.google.com/spreadsheets/d/e/2PACX-SAMPLE123/pub?output=csv'),
+  'https://docs.google.com/spreadsheets/d/e/2PACX-SAMPLE123/pub?output=csv'
+);
+assert.throws(
+  () => parsePortfolioCsv('<!DOCTYPE html><html><body>Sign in</body></html>'),
+  /Anyone with the link/
+);
+const trickyCsv = [
+  '\uFEFFTicker,Asset Class,Total invest CostTHB,Shares/Units,avg invest,Market Price',
+  'WHART,REIT Trust,10000,1000,10,11',
+  'Total,,10000,1000,10,11',
+].join('\n');
+const tricky = parsePortfolioCsv(trickyCsv);
+assert.strictEqual(tricky.holdings.length, 1, 'Should skip Total summary row');
+assert.strictEqual(tricky.holdings[0].symbol, 'WHART');
+assert.strictEqual(tricky.holdings[0].cost, 10, 'Must prefer avg invest over Total invest CostTHB');
+assert.strictEqual(tricky.holdings[0].currency, 'THB', 'Trust must not be misclassified as US/USD');
+assert.strictEqual(tricky.holdings[0].sheetPrice, 11, 'Should support Market Price column');
+
+console.log('Portfolio: multi-currency allocation, group breakdown, live P&L fallback, Google Sheets CSV/URL hardening, Target % and Smart DCA Rebalancer passed');
