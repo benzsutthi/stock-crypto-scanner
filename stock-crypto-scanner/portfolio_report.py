@@ -42,12 +42,20 @@ def parse_sheet_csv_url(url: str) -> str:
 def _num(val) -> float | None:
     if val is None:
         return None
-    cleaned = re.sub(r'[,$\s฿%]', '', str(val)).strip()
+    text = str(val).strip()
+    if not text:
+        return None
+    neg = text.startswith('(') and text.endswith(')')
+    if neg:
+        text = text[1:-1]
+    cleaned = re.sub(r'(US\$|USDT|USD|THB|บาท|[,$\s฿%])', '', text, flags=re.I).strip()
     if not cleaned:
         return None
     try:
         n = float(cleaned)
-        return n if math.isfinite(n) else None
+        if not math.isfinite(n):
+            return None
+        return -abs(n) if neg and n != 0 else n
     except ValueError:
         return None
 
@@ -61,39 +69,51 @@ def parse_portfolio_csv(csv_text: str) -> dict:
     if len(rows) < 2:
         raise ValueError('Portfolio CSV is empty')
 
-    headers = [h.strip().lower() for h in rows[0]]
-    def find_col(*matchers):
+    def find_col(hdrs, *matchers):
         for matcher in matchers:
-            for i, h in enumerate(headers):
+            for i, h in enumerate(hdrs):
                 if matcher(h):
                     return i
         return -1
 
-    idx_ticker = find_col(lambda h: h in ('ticker', 'symbol'), lambda h: 'ticker' in h or 'symbol' in h)
-    idx_class = find_col(lambda h: 'asset class' in h, lambda h: 'market' in h or 'category' in h)
-    idx_qty = find_col(lambda h: 'shares' in h or 'units' in h, lambda h: 'qty' in h or 'quantity' in h)
+    header_idx = 0
+    for candidate in range(min(5, len(rows))):
+        hdrs = [h.strip().lower() for h in rows[candidate]]
+        has_ticker = find_col(hdrs, lambda h: h in ('ticker', 'symbol'), lambda h: 'ticker' in h or 'symbol' in h) != -1
+        has_qty = find_col(hdrs, lambda h: 'shares' in h or 'units' in h, lambda h: 'qty' in h or 'quantity' in h) != -1
+        if has_ticker and has_qty:
+            header_idx = candidate
+            break
+
+    headers = [h.strip().lower() for h in rows[header_idx]]
+    idx_ticker = find_col(headers, lambda h: h in ('ticker', 'symbol'), lambda h: 'ticker' in h or 'symbol' in h)
+    idx_class = find_col(headers, lambda h: 'asset class' in h, lambda h: 'market' in h or 'category' in h)
+    idx_qty = find_col(headers, lambda h: 'shares' in h or 'units' in h, lambda h: 'qty' in h or 'quantity' in h)
     idx_cost = find_col(
+        headers,
         lambda h: any(k in h for k in ('avg invest', 'avg cost', 'average cost', 'cost/unit')),
         lambda h: 'cost' in h and 'total' not in h and 'costthb' not in h,
     )
     idx_price = find_col(
+        headers,
         lambda h: 'current price' in h,
         lambda h: 'market price' in h or 'last price' in h,
         lambda h: h == 'price',
     )
-    idx_val_thb = find_col(lambda h: 'current value thb' in h, lambda h: 'value thb' in h)
+    idx_val_thb = find_col(headers, lambda h: 'current value thb' in h, lambda h: 'value thb' in h)
     idx_cost_thb = find_col(
+        headers,
         lambda h: 'total invest costthb' in h or 'costthb' in h,
         lambda h: 'total cost' in h and 'thb' in h,
     )
-    idx_pnl_pct = find_col(lambda h: 'profit/loss (%)' in h)
+    idx_pnl_pct = find_col(headers, lambda h: 'profit/loss (%)' in h)
 
     if idx_ticker == -1 or idx_qty == -1 or idx_cost == -1:
         raise ValueError('Required columns (Ticker, Shares/Units, avg invest) not found')
 
     items = []
     inferred_rates = []
-    for cols in rows[1:]:
+    for cols in rows[header_idx + 1:]:
         if idx_ticker >= len(cols):
             continue
         raw_ticker = cols[idx_ticker].strip()
@@ -108,19 +128,22 @@ def parse_portfolio_csv(csv_text: str) -> dict:
         price = _num(cols[idx_price]) if 0 <= idx_price < len(cols) else None
         val_thb = _num(cols[idx_val_thb]) if 0 <= idx_val_thb < len(cols) else None
         cost_thb = _num(cols[idx_cost_thb]) if 0 <= idx_cost_thb < len(cols) else None
-        pnl_pct = _num(cols[idx_pnl_pct]) if 0 <= idx_pnl_pct < len(cols) else None
+        raw_pnl_cell = cols[idx_pnl_pct].strip() if 0 <= idx_pnl_pct < len(cols) else ''
+        pnl_pct = _num(raw_pnl_cell) if '%' in raw_pnl_cell else None
 
         symbol = raw_ticker.upper()
         currency = 'THB'
-        if re.search(r'\bus\b', asset_class, re.I) or re.search(r'\s+US$', raw_ticker, re.I):
+        if re.search(r'crypto', asset_class, re.I):
+            if not (symbol.endswith('THB') and len(symbol) > 3):
+                if re.search(r'\b(usd|usdt|us)\b', asset_class, re.I):
+                    currency = 'USD'
+                elif val_thb and val_thb > 0 and price and price > 0 and (val_thb / (qty * price)) > 15:
+                    currency = 'USD'
+                elif cost_thb and cost_thb > 0 and (cost_thb / (qty * cost)) > 15:
+                    currency = 'USD'
+        elif re.search(r'\bus\b', asset_class, re.I) or re.search(r'\s+US$', raw_ticker, re.I):
             currency = 'USD'
             symbol = re.sub(r'\s+US$', '', symbol).strip()
-        elif re.search(r'crypto', asset_class, re.I):
-            if not (symbol.endswith('THB') and len(symbol) > 3):
-                if val_thb and price and price > 0 and (val_thb / (qty * price)) > 15:
-                    currency = 'USD'
-                elif cost_thb and (cost_thb / (qty * cost)) > 15:
-                    currency = 'USD'
 
         if currency == 'USD' and cost_thb and cost_thb > 0:
             rate = cost_thb / (qty * cost)
@@ -150,7 +173,8 @@ def parse_portfolio_csv(csv_text: str) -> dict:
             unit_val = it['price'] if (it['price'] and it['price'] > 0) else it['cost']
             val_thb = it['qty'] * unit_val * (usd_thb if it['currency'] == 'USD' else 1.0)
         pnl_thb = val_thb - cost_thb
-        pnl_pct = it['pnl_pct'] if it['pnl_pct'] is not None else (pnl_thb / cost_thb * 100 if cost_thb > 0 else 0.0)
+        # Always compute pnl_pct from actual THB value/cost when cost_thb > 0 so percentage ratios never diverge
+        pnl_pct = (pnl_thb / cost_thb * 100) if cost_thb > 0 else (it['pnl_pct'] if it['pnl_pct'] is not None else 0.0)
         enriched.append({
             **it,
             'cost_thb': cost_thb,
@@ -281,8 +305,8 @@ def build_portfolio_flex(summary: dict, now: datetime | None = None) -> dict:
                             'layout': 'horizontal',
                             'margin': 'sm',
                             'contents': [
-                                {'type': 'text', 'text': f"ทุน ฿{total_cost:,.0f}", 'size': 'xs', 'color': '#9CA3AF', 'flex': 1},
-                                {'type': 'text', 'text': f"{pnl_sign}฿{total_pnl:,.0f} ({pnl_sign}{total_pct:.2f}%)", 'size': 'xs', 'weight': 'bold', 'color': pnl_color, 'align': 'end', 'flex': 1},
+                                {'type': 'text', 'text': f"ทุน ฿{total_cost:,.0f}", 'size': 'xs', 'color': '#9CA3AF', 'flex': 2},
+                                {'type': 'text', 'text': f"{pnl_sign}฿{abs(total_pnl):,.0f} ({pnl_sign}{abs(total_pct):.1f}%)", 'size': 'xs', 'weight': 'bold', 'color': pnl_color, 'align': 'end', 'flex': 3, 'adjustMode': 'shrink-to-fit'},
                             ],
                         },
                     ],

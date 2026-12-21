@@ -120,6 +120,22 @@ class PortfolioReportTest(unittest.TestCase):
         self.assertEqual(summary['items'][0]['currency'], 'THB')
         self.assertEqual(summary['items'][0]['price'], 11.0)
 
+        banner = '\n'.join([
+            'My Portfolio Summary,,,,',
+            'Ticker,Asset Class,Shares/Units,avg invest,Current Price,Current Value THB,Total invest CostTHB,Profit/Loss (%)',
+            'SOL,Crypto (US),10,100,120,0,34000,-0.50',
+            'BTC,Crypto,1,1000,500,THB 500,THB 1000,-0.50',
+        ])
+        s2 = parse_portfolio_csv(banner)
+        self.assertEqual(len(s2['items']), 2)
+        btc = next(x for x in s2['items'] if x['symbol'] == 'BTC')
+        self.assertAlmostEqual(btc['pnl_pct'], -50.0, places=2)
+        sol = next(x for x in s2['items'] if x['symbol'] == 'SOL')
+        self.assertEqual(sol['currency'], 'USD')
+        flex = build_portfolio_flex(s2, now=datetime(2026, 12, 21, 1, 0, tzinfo=timezone.utc))
+        flex_json = str(flex)
+        self.assertNotIn('฿-', flex_json)
+
 
 if __name__ == '__main__':
     unittest.main()

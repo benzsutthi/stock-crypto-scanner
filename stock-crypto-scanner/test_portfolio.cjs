@@ -173,4 +173,28 @@ assert.strictEqual(tricky.holdings[0].cost, 10, 'Must prefer avg invest over Tot
 assert.strictEqual(tricky.holdings[0].currency, 'THB', 'Trust must not be misclassified as US/USD');
 assert.strictEqual(tricky.holdings[0].sheetPrice, 11, 'Should support Market Price column');
 
-console.log('Portfolio: multi-currency allocation, group breakdown, live P&L fallback, Google Sheets CSV/URL hardening, Target % and Smart DCA Rebalancer passed');
+// 7. Exact THB fidelity, stale snapshot protection, valueThb=0 guard, Crypto (US) & banner header row
+const exactCsv = [
+  'My Portfolio Report,,,,',
+  'Ticker,Asset Class,Shares/Units,avg invest,Current Price,Current Value THB,Total invest CostTHB',
+  'JEPQ US,ETF (US),10,50,55,19000,17000',
+  'SOL,Crypto (US),10,100,120,0,34000',
+  'BONK,Crypto,100,(0.01),0.02,THB 2.00,(1.00)',
+].join('\n');
+const exactParsed = parsePortfolioCsv(exactCsv);
+assert.strictEqual(exactParsed.holdings.length, 2, 'Negative cost row must be skipped');
+const solHolding = exactParsed.holdings.find((h) => h.symbol === 'SOL');
+assert.strictEqual(solHolding.market, 'Crypto', 'Crypto (US) must stay in Crypto market');
+assert.strictEqual(solHolding.currency, 'USD', 'valueThb=0 must not misclassify USD crypto as THB');
+const exactCalc = calculatePortfolio(exactParsed.holdings, {
+  baseCurrency: 'THB',
+  usdThbRate: 34.15,
+  priceMap: { 'US:JEPQ': { price: 40, currency: 'USD' } }, // stale snapshot must NOT override sheetPrice 55
+});
+const jepqExact = exactCalc.items.find((i) => i.symbol === 'JEPQ');
+assert.strictEqual(jepqExact.marketPrice, 55, 'Must prefer sheetPrice over snapshot');
+assert.strictEqual(jepqExact.priceSource, 'sheet');
+assert.strictEqual(jepqExact.costBase, 17000, 'Must use sheetCostThb exactly in THB mode');
+assert.strictEqual(jepqExact.valueBase, 19000, 'Must use sheetValueThb exactly in THB mode');
+
+console.log('Portfolio: multi-currency allocation, group breakdown, live P&L fallback, Google Sheets CSV/URL hardening, exact THB fidelity, Target % and Smart DCA Rebalancer passed');

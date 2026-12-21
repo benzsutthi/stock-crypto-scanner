@@ -49,15 +49,34 @@ function calculatePortfolio(holdings, options = {}) {
     const quoteMatchesCurrency = quote && (!quote.currency || quote.currency === currency || (quote.currency === 'USD' && currency === 'USDT'));
     const liveFromSnapshot = quoteMatchesCurrency && Number.isFinite(quote.price) && quote.price > 0 ? quote.price : null;
     const sheetPrice = Number.isFinite(Number(h.sheetPrice)) && Number(h.sheetPrice) > 0 ? Number(h.sheetPrice) : null;
-    const marketPrice = liveFromSnapshot ?? sheetPrice;
-    const hasLivePrice = marketPrice !== null;
-    const currentValue = hasLivePrice ? marketPrice * quantity : totalCost;
-    const pnl = hasLivePrice ? currentValue - totalCost : 0;
-    const pnlPct = hasLivePrice && totalCost > 0 ? (pnl / totalCost) * 100 : null;
+    const sheetCostThb = Number.isFinite(Number(h.sheetCostThb)) && Number(h.sheetCostThb) > 0 ? Number(h.sheetCostThb) : null;
+    const sheetValueThb = Number.isFinite(Number(h.sheetValueThb)) && Number(h.sheetValueThb) > 0 ? Number(h.sheetValueThb) : null;
 
-    const costBase = toBaseCurrency(totalCost, currency, baseCurrency, usdThbRate);
-    const valueBase = toBaseCurrency(currentValue, currency, baseCurrency, usdThbRate);
+    // Prefer the sheet's own Current Price / Current Value THB so Web matches Google Sheets & LINE;
+    // fall back to MarketScope snapshot price only when the sheet does not provide a price.
+    const useSheetPrice = sheetPrice !== null;
+    const marketPrice = useSheetPrice ? sheetPrice : liveFromSnapshot;
+    const hasLivePrice = marketPrice !== null || (baseCurrency === 'THB' && sheetValueThb !== null);
+    const priceSource = useSheetPrice || (baseCurrency === 'THB' && sheetValueThb !== null)
+      ? 'sheet'
+      : liveFromSnapshot !== null
+        ? 'snapshot'
+        : 'cost';
+
+    const currentValue = marketPrice !== null ? marketPrice * quantity : totalCost;
+    const costBase = baseCurrency === 'THB' && sheetCostThb !== null
+      ? sheetCostThb
+      : toBaseCurrency(totalCost, currency, baseCurrency, usdThbRate);
+    const valueBase = baseCurrency === 'THB' && sheetValueThb !== null && (useSheetPrice || marketPrice === null)
+      ? sheetValueThb
+      : toBaseCurrency(currentValue, currency, baseCurrency, usdThbRate);
     const pnlBase = hasLivePrice ? valueBase - costBase : 0;
+    const pnl = hasLivePrice ? currentValue - totalCost : 0;
+    const pnlPct = hasLivePrice
+      ? (baseCurrency === 'THB' && sheetCostThb !== null && sheetValueThb !== null && costBase > 0
+        ? (pnlBase / costBase) * 100
+        : (totalCost > 0 ? (pnl / totalCost) * 100 : null))
+      : null;
 
     return {
       id: h.id || `${key}-${idx}`,
@@ -70,6 +89,7 @@ function calculatePortfolio(holdings, options = {}) {
       totalCost,
       marketPrice,
       hasLivePrice,
+      priceSource,
       currentValue,
       pnl,
       pnlPct,
@@ -193,8 +213,15 @@ function parseCsvRows(text) {
 
 function parseNum(val) {
   if (val === undefined || val === null || val === '') return NaN;
-  const n = Number(String(val).replace(/[,$\s฿%]/g, ''));
-  return Number.isFinite(n) ? n : NaN;
+  let text = String(val).trim();
+  if (!text) return NaN;
+  const neg = text.startsWith('(') && text.endsWith(')');
+  if (neg) text = text.slice(1, -1);
+  const cleaned = text.replace(/(US\$|USDT|USD|THB|บาท|[,$\s฿%])/gi, '');
+  if (!cleaned) return NaN;
+  const n = Number(cleaned);
+  if (!Number.isFinite(n)) return NaN;
+  return neg && n !== 0 ? -Math.abs(n) : n;
 }
 
 function findHeaderIndex(headers, matchers) {
@@ -214,7 +241,19 @@ function parsePortfolioCsv(csvText) {
   }
   const rows = parseCsvRows(trimmed);
   if (rows.length < 2) throw new Error('ไม่พบข้อมูลใน Google Sheets');
-  const headers = rows[0].map((h) => h.trim().toLowerCase());
+
+  let headerRowIdx = 0;
+  for (let i = 0; i < Math.min(5, rows.length); i++) {
+    const cand = rows[i].map((h) => h.trim().toLowerCase());
+    const hasTicker = findHeaderIndex(cand, [(h) => h === 'ticker' || h === 'symbol', (h) => h.includes('ticker') || h.includes('symbol')]) !== -1;
+    const hasQty = findHeaderIndex(cand, [(h) => h.includes('shares') || h.includes('units'), (h) => h.includes('qty') || h.includes('quantity')]) !== -1;
+    if (hasTicker && hasQty) {
+      headerRowIdx = i;
+      break;
+    }
+  }
+
+  const headers = rows[headerRowIdx].map((h) => h.trim().toLowerCase());
   const idx = {
     ticker: findHeaderIndex(headers, [(h) => h === 'ticker' || h === 'symbol', (h) => h.includes('ticker') || h.includes('symbol')]),
     assetClass: findHeaderIndex(headers, [(h) => h.includes('asset class'), (h) => h.includes('market') || h.includes('category')]),
@@ -235,7 +274,7 @@ function parsePortfolioCsv(csvText) {
   const parsed = [];
   const inferredRates = [];
 
-  for (let r = 1; r < rows.length; r++) {
+  for (let r = headerRowIdx + 1; r < rows.length; r++) {
     const cols = rows[r];
     const rawTicker = (cols[idx.ticker] || '').trim();
     if (!rawTicker || SUMMARY_ROW_RE.test(rawTicker)) continue;
@@ -255,24 +294,26 @@ function parsePortfolioCsv(csvText) {
     let currency = 'THB';
     let symbol = rawTicker.toUpperCase();
 
-    if (/\bus\b/i.test(assetClass) || /\s+US$/i.test(rawTicker)) {
-      market = 'US';
-      currency = 'USD';
-      symbol = symbol.replace(/\s+US$/i, '').trim();
-    } else if (/\bth\b|thai|thfund/i.test(assetClass)) {
-      market = /fund/i.test(assetClass) ? 'Other' : 'Thai';
-      currency = 'THB';
-    } else if (/crypto/i.test(assetClass)) {
+    if (/crypto/i.test(assetClass)) {
       market = 'Crypto';
       if (symbol.endsWith('THB') && symbol.length > 3) {
         currency = 'THB';
-      } else if (Number.isFinite(valueThb) && Number.isFinite(sheetPrice) && sheetPrice > 0) {
+      } else if (/\b(usd|usdt|us)\b/i.test(assetClass)) {
+        currency = 'USD';
+      } else if (Number.isFinite(valueThb) && valueThb > 0 && Number.isFinite(sheetPrice) && sheetPrice > 0) {
         const ratio = valueThb / (quantity * sheetPrice);
         currency = ratio > 15 ? 'USD' : 'THB';
       } else if (Number.isFinite(costThb) && costThb > 0) {
         const ratio = costThb / (quantity * cost);
         currency = ratio > 15 ? 'USD' : 'THB';
       }
+    } else if (/\bus\b/i.test(assetClass) || /\s+US$/i.test(rawTicker)) {
+      market = 'US';
+      currency = 'USD';
+      symbol = symbol.replace(/\s+US$/i, '').trim();
+    } else if (/\bth\b|thai|thfund/i.test(assetClass)) {
+      market = /fund/i.test(assetClass) ? 'Other' : 'Thai';
+      currency = 'THB';
     }
 
     if (currency === 'USD' && Number.isFinite(costThb) && costThb > 0) {
@@ -289,6 +330,8 @@ function parsePortfolioCsv(csvText) {
       cost,
       quantity,
       sheetPrice: Number.isFinite(sheetPrice) && sheetPrice > 0 ? sheetPrice : null,
+      sheetCostThb: Number.isFinite(costThb) && costThb > 0 ? costThb : null,
+      sheetValueThb: Number.isFinite(valueThb) && valueThb > 0 ? valueThb : null,
       targetPct,
     });
   }
@@ -599,7 +642,10 @@ if (typeof document !== 'undefined') {
       const pnlText = item.hasLivePrice
         ? `<span class="${item.pnl >= 0 ? 'pnl-up' : 'pnl-down'}">${item.pnl >= 0 ? '+' : ''}${fmtMoney(item.pnl, item.currency)}<br><small>${item.pnlPct >= 0 ? '+' : ''}${item.pnlPct.toFixed(2)}%</small></span>`
         : '<span class="signal-empty">—</span>';
-      const liveText = item.hasLivePrice ? fmtMoney(item.marketPrice, item.currency) : '<span class="signal-empty">ใช้ต้นทุน</span>';
+      const sourceLabel = item.priceSource === 'sheet' ? 'ราคาชีต' : item.priceSource === 'snapshot' ? 'ราคาตลาด' : 'ใช้ต้นทุน';
+      const liveText = item.hasLivePrice
+        ? `${item.marketPrice !== null ? fmtMoney(item.marketPrice, item.currency) : fmtMoney(item.valueBase, base)}<br><small class="signal-empty">${sourceLabel}</small>`
+        : '<span class="signal-empty">ใช้ต้นทุน</span>';
       return `<tr>
         <td><span class="asset-name">${esc(item.symbol)}</span><small class="signal-empty">${esc(item.name !== item.symbol ? item.name : '')}</small></td>
         <td><span class="market-badge ${esc(item.market.toLowerCase())}">${marketLabel}</span></td>
