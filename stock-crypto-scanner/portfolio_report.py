@@ -144,6 +144,10 @@ def parse_portfolio_csv(csv_text: str) -> dict:
         elif re.search(r'\bus\b', asset_class, re.I) or re.search(r'\s+US$', raw_ticker, re.I):
             currency = 'USD'
             symbol = re.sub(r'\s+US$', '', symbol).strip()
+            if cost_thb and cost_thb > 0 and 0.5 <= (cost_thb / (qty * cost)) <= 2.0:
+                currency = 'THB'
+            elif val_thb and val_thb > 0 and price and price > 0 and 0.5 <= (val_thb / (qty * price)) <= 2.0:
+                currency = 'THB'
 
         if currency == 'USD' and cost_thb and cost_thb > 0:
             rate = cost_thb / (qty * cost)

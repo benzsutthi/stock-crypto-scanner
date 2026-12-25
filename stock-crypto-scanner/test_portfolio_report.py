@@ -136,6 +136,18 @@ class PortfolioReportTest(unittest.TestCase):
         flex_json = str(flex)
         self.assertNotIn('฿-', flex_json)
 
+        thb_us = '\n'.join([
+            'Ticker,Asset Class,Shares/Units,avg invest,Current Price,Current Value THB,Total invest CostTHB',
+            'MSTRB,Stock (US),13.61228974,6471.935,2256.1588,30711.49,88097.86',
+            'NVDA,Stock (US),10,100,150,51000,34000',
+        ])
+        s3 = parse_portfolio_csv(thb_us)
+        mstrb = next(x for x in s3['items'] if x['symbol'] == 'MSTRB')
+        nvda = next(x for x in s3['items'] if x['symbol'] == 'NVDA')
+        self.assertEqual(mstrb['currency'], 'THB')
+        self.assertEqual(nvda['currency'], 'USD')
+        self.assertAlmostEqual(mstrb['val_thb'], 30711.49, places=2)
+
 
 if __name__ == '__main__':
     unittest.main()

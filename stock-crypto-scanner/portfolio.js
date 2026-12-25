@@ -43,7 +43,6 @@ function calculatePortfolio(holdings, options = {}) {
       return null;
     }
 
-    const totalCost = cost * quantity;
     const key = `${market}:${symbol}`;
     const quote = priceMap[key] ?? priceMap[symbol] ?? null;
     const quoteMatchesCurrency = quote && (!quote.currency || quote.currency === currency || (quote.currency === 'USD' && currency === 'USDT'));
@@ -63,7 +62,12 @@ function calculatePortfolio(holdings, options = {}) {
         ? 'snapshot'
         : 'cost';
 
-    const currentValue = marketPrice !== null ? marketPrice * quantity : totalCost;
+    const totalCost = currency === 'THB' && sheetCostThb !== null
+      ? sheetCostThb
+      : cost * quantity;
+    const currentValue = currency === 'THB' && sheetValueThb !== null && (useSheetPrice || marketPrice === null)
+      ? sheetValueThb
+      : (marketPrice !== null ? marketPrice * quantity : totalCost);
     const costBase = baseCurrency === 'THB' && sheetCostThb !== null
       ? sheetCostThb
       : toBaseCurrency(totalCost, currency, baseCurrency, usdThbRate);
@@ -311,6 +315,14 @@ function parsePortfolioCsv(csvText) {
       market = 'US';
       currency = 'USD';
       symbol = symbol.replace(/\s+US$/i, '').trim();
+      // Detect US-classified rows whose avg invest / Current Price are actually entered in THB (e.g. MSTRB)
+      if (Number.isFinite(costThb) && costThb > 0) {
+        const ratio = costThb / (quantity * cost);
+        if (ratio >= 0.5 && ratio <= 2.0) currency = 'THB';
+      } else if (Number.isFinite(valueThb) && valueThb > 0 && Number.isFinite(sheetPrice) && sheetPrice > 0) {
+        const ratio = valueThb / (quantity * sheetPrice);
+        if (ratio >= 0.5 && ratio <= 2.0) currency = 'THB';
+      }
     } else if (/\bth\b|thai|thfund/i.test(assetClass)) {
       market = /fund/i.test(assetClass) ? 'Other' : 'Thai';
       currency = 'THB';
@@ -1090,8 +1102,11 @@ if (typeof document !== 'undefined') {
 
   renderPortfolio();
   loadMarketPrices();
-  if (sheetConfig.enabled && sheetUrlInput?.value.trim()) {
+  const hasStaleSheetCache = holdings.some(
+    (h) => String(h.id || '').startsWith('gs-') && h.sheetCostThb === undefined && h.sheetValueThb === undefined
+  );
+  if (sheetUrlInput?.value.trim() && (sheetConfig.enabled || hasStaleSheetCache)) {
     syncFromGoogleSheet();
-    scheduleSheetRefresh();
+    if (sheetConfig.enabled) scheduleSheetRefresh();
   }
 }

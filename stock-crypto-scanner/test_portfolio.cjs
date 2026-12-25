@@ -197,4 +197,24 @@ assert.strictEqual(jepqExact.priceSource, 'sheet');
 assert.strictEqual(jepqExact.costBase, 17000, 'Must use sheetCostThb exactly in THB mode');
 assert.strictEqual(jepqExact.valueBase, 19000, 'Must use sheetValueThb exactly in THB mode');
 
-console.log('Portfolio: multi-currency allocation, group breakdown, live P&L fallback, Google Sheets CSV/URL hardening, exact THB fidelity, Target % and Smart DCA Rebalancer passed');
+// 8. US-classified rows denominated in THB (e.g. MSTRB) & THB row exact totalCost/pnl fidelity
+const thbUsCsv = [
+  'Ticker,Asset Class,Shares/Units,avg invest,Current Price,Current Value THB,Total invest CostTHB',
+  'MSTRB,Stock (US),13.61228974,6471.935,2256.1588,30711.49,88097.86',
+  'BTC(BROOK),Stock (TH),116000,0.369,0.19,22040.00,42763.75',
+  'NVDA,Stock (US),10,100,150,51000,34000',
+].join('\n');
+const thbUsParsed = parsePortfolioCsv(thbUsCsv);
+const mstrb = thbUsParsed.holdings.find((h) => h.symbol === 'MSTRB');
+assert.strictEqual(mstrb.market, 'US', 'MSTRB should stay in US market group');
+assert.strictEqual(mstrb.currency, 'THB', 'MSTRB with THB avg invest must be detected as THB, not USD');
+const thbUsCalcThb = calculatePortfolio(thbUsParsed.holdings, { baseCurrency: 'THB', usdThbRate: 34 });
+const brookThb = thbUsCalcThb.items.find((i) => i.symbol === 'BTC(BROOK)');
+assert.strictEqual(brookThb.totalCost, 42763.75, 'THB row totalCost must match exact sheetCostThb (no rounding drift)');
+assert.strictEqual(brookThb.currentValue, 22040.00, 'THB row currentValue must match exact sheetValueThb');
+assert.ok(Math.abs(brookThb.pnl - (-20723.75)) < 1e-6, 'THB row PnL must match exact Google Sheet PnL');
+const thbUsCalcUsd = calculatePortfolio(thbUsParsed.holdings, { baseCurrency: 'USD', usdThbRate: 34 });
+const mstrbUsd = thbUsCalcUsd.items.find((i) => i.symbol === 'MSTRB');
+assert.ok(Math.abs(mstrbUsd.valueBase - (30711.49 / 34)) < 1e-4, 'MSTRB must convert THB->USD properly in USD mode');
+
+console.log('Portfolio: multi-currency allocation, group breakdown, live P&L fallback, Google Sheets CSV/URL hardening, exact THB fidelity, US-THB detection, Target % and Smart DCA Rebalancer passed');
