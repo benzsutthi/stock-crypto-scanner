@@ -444,9 +444,11 @@ if (typeof document !== 'undefined') {
         const recent = Array.isArray(flows.recent) ? flows.recent : [];
         const maxAbs = Math.max(1, ...recent.map((r) => Math.abs(Number(r.total) || 0)));
 
-        // Bipolar bar chart (positive up, negative down)
+        const useProEtf = typeof window !== 'undefined' && window.MarketCharts && typeof window.MarketCharts.mountEtfFlowChart === 'function';
         const barsHtml = recent.length
-          ? `<div class="etf-bipolar-chart" title="กราฟแท่งกระแสเงินสุทธิ 14 วันทำการล่าสุด (US$M)">${recent.map((r) => {
+          ? (useProEtf
+            ? `<div class="etf-pro-host" data-etf-pro-chart="${esc(meta.key)}"></div>`
+            : `<div class="etf-bipolar-chart" title="กราฟแท่งกระแสเงินสุทธิ 14 วันทำการล่าสุด (US$M)">${recent.map((r) => {
               const v = Number(r.total) || 0;
               const pct = Math.max(6, Math.round((Math.abs(v) / maxAbs) * 100));
               const upBar = v > 0 ? `<div class="etf-bp-bar inflow" style="height:${pct}%"></div>` : '';
@@ -455,7 +457,7 @@ if (typeof document !== 'undefined') {
                 <div class="etf-bp-half top">${upBar}</div>
                 <div class="etf-bp-half bottom">${dnBar}</div>
               </div>`;
-            }).join('')}</div>`
+            }).join('')}</div>`)
           : '';
 
         // Readable daily table (latest 5 days visible + expandable 14 days)
@@ -523,6 +525,17 @@ if (typeof document !== 'undefined') {
         </div>
       </article>`;
     }).join('');
+
+    if (typeof window !== 'undefined' && window.MarketCharts && typeof window.MarketCharts.mountEtfFlowChart === 'function') {
+      for (const meta of cards) {
+        const assetData = assets[meta.key] || {};
+        const recent = Array.isArray(assetData.flows?.recent) ? assetData.flows.recent : [];
+        const host = grid.querySelector(`[data-etf-pro-chart="${meta.key}"]`);
+        if (host && recent.length) {
+          window.MarketCharts.mountEtfFlowChart(host, { rows: recent, height: 142 });
+        }
+      }
+    }
   }
 
   async function loadCalEtfFlows() {

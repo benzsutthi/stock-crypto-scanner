@@ -1,0 +1,260 @@
+/* MarketScope Pro — Chart Component Styles */
+.mc-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mc-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.mc-hud {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mc-hud-date {
+  color: #8b9bb0;
+  font-family: 'JetBrains Mono', Manrope, monospace;
+  font-size: 11px;
+}
+
+.mc-hud-price {
+  color: #f8fafc;
+  font-family: 'JetBrains Mono', Manrope, monospace;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.mc-hud-chg,
+.mc-hud-period {
+  font-family: 'JetBrains Mono', Manrope, monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.mc-hud-chg.up,
+.mc-hud-period.up,
+.mc-pulse-tip .up {
+  color: #34d399;
+}
+
+.mc-hud-chg.down,
+.mc-hud-period.down,
+.mc-pulse-tip .down {
+  color: #fb7185;
+}
+
+.mc-hud-sep {
+  color: #475569;
+}
+
+.mc-hud-ind {
+  font-family: 'JetBrains Mono', Manrope, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(148, 163, 184, 0.08);
+}
+
+.mc-hud-ind.ema20 {
+  color: #38bdf8;
+}
+
+.mc-hud-ind.ema50 {
+  color: #f59e0b;
+}
+
+.mc-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.mc-seg {
+  display: inline-flex;
+  background: rgba(10, 15, 24, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 8px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.mc-btn {
+  background: transparent;
+  border: 0;
+  color: #94a3b8;
+  font: 600 11px Manrope, 'IBM Plex Sans Thai', sans-serif;
+  padding: 4px 9px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.mc-btn:hover {
+  color: #f1f5f9;
+}
+
+.mc-btn.active {
+  background: rgba(168, 240, 95, 0.16);
+  color: #a8f05f;
+}
+
+.mc-ind-toggles {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.mc-chip {
+  background: rgba(15, 23, 36, 0.8);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  color: #64748b;
+  font: 700 10px 'JetBrains Mono', Manrope, monospace;
+  padding: 4px 7px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.mc-chip.ema20.active {
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.1);
+}
+
+.mc-chip.ema50.active {
+  color: #f59e0b;
+  border-color: rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.1);
+}
+
+.mc-chip.levels.active {
+  color: #a8f05f;
+  border-color: rgba(168, 240, 95, 0.45);
+  background: rgba(168, 240, 95, 0.1);
+}
+
+.mc-canvas-box {
+  position: relative;
+  width: 100%;
+  background: linear-gradient(180deg, rgba(11, 17, 27, 0.96), rgba(8, 13, 21, 0.98));
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 12px;
+  overflow: hidden;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+.mc-canvas,
+.mc-pulse-canvas,
+.mc-etf-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.mc-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  color: #7c8ca1;
+}
+
+.mc-empty {
+  padding: 28px 16px;
+  text-align: center;
+  color: #8b9bb0;
+  font-size: 12.5px;
+  background: rgba(11, 17, 27, 0.65);
+  border: 1px dashed rgba(148, 163, 184, 0.18);
+  border-radius: 12px;
+}
+
+/* Market Pulse interactive canvas */
+.sr-only-chart {
+  display: none !important;
+}
+
+.mc-pulse-wrap {
+  position: relative;
+  width: 100%;
+  margin: 10px 0 4px;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+.mc-pulse-tip {
+  position: absolute;
+  top: 2px;
+  pointer-events: none;
+  background: rgba(15, 23, 36, 0.94);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 7px;
+  padding: 3px 8px;
+  font: 600 10.5px 'JetBrains Mono', Manrope, monospace;
+  color: #e2e8f0;
+  white-space: nowrap;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+  z-index: 3;
+}
+
+/* Crypto ETF Flow interactive canvas */
+.mc-etf-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.mc-etf-hud {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mc-etf-box {
+  position: relative;
+  width: 100%;
+  background: rgba(9, 14, 22, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.12);
+  border-radius: 10px;
+  overflow: hidden;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+
+/* Detail dialog embedded chart container */
+.detail-chart-section {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  background: rgba(12, 18, 28, 0.82);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 12px;
+}
+
+@media (max-width: 640px) {
+  .mc-topbar {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .mc-controls {
+    width: 100%;
+    justify-content: space-between;
+  }
+}

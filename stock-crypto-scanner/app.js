@@ -457,7 +457,9 @@ function openAssetDetail(asset){
   const checklistHtml=Object.keys(ec).length?`<h3>เกณฑ์ต้นรอบรายวัน (${asset.earlyScore??0}%)</h3><div class="early-checklist">${condLabels.map(([k,label])=>`<div class="early-item ${ec[k]?'pass':'fail'}"><span>${label}</span><b>${ec[k]?'✓ ผ่าน':'✗'}</b></div>`).join('')}</div>`:'';
   const wlUrl=`watchlist.html?asset=${encodeURIComponent(assetKey(asset))}`;
   const cpUrl=`average-cost.html?symbol=${encodeURIComponent(asset.symbol)}&currency=${encodeURIComponent(asset.liquidityCurrency||cur)}`;
+  const hasChart=Array.isArray(asset.returnHistory)&&asset.returnHistory.length>=2;
   document.querySelector('#detail-body').innerHTML=`
+    ${hasChart?'<div class="detail-chart-section"><div id="detail-pro-chart"></div></div>':''}
     <div class="detail-metrics">
       <div class="detail-metric"><small>ราคาล่าสุด</small><b>${Number.isFinite(asset.price)?money(asset.price,cur):'—'}</b></div>
       <div class="detail-metric"><small>RSI (14) / W-RSI</small><b>${Number.isFinite(asset.rsi)?asset.rsi.toFixed(1):'—'} / ${Number.isFinite(asset.weeklyRsi)?asset.weeklyRsi.toFixed(1):'—'}</b></div>
@@ -475,6 +477,19 @@ function openAssetDetail(asset){
       <a class="detail-link-btn secondary" href="${cpUrl}">วางแผนซื้อเพิ่ม (CostPilot)</a>
     </div>`;
   dialog.showModal?.();
+  if(hasChart&&window.MarketCharts&&typeof window.MarketCharts.mountPriceChart==='function'){
+    const host=document.querySelector('#detail-pro-chart');
+    if(host){
+      window.MarketCharts.mountPriceChart(host,{
+        points:asset.returnHistory,
+        symbol:asset.symbol,
+        currency:cur,
+        high20:asset.high20,
+        atrStop:asset.suggestedStop,
+        height:250
+      });
+    }
+  }
 }
 document.querySelectorAll('.mode-btn[data-mode]').forEach(btn=>btn.addEventListener('click',()=>{
   screenerMode=btn.dataset.mode==='swing'?'swing':'longterm';

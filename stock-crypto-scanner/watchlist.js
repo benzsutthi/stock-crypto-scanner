@@ -496,12 +496,15 @@ if (typeof document !== 'undefined') {
       <div class="wl-chart-toolbar">
         <div class="wl-chart-tabs" role="tablist" aria-label="รูปแบบกราฟ">
           <button type="button" class="wl-chart-tab${chartMode === 'tv' ? ' active' : ''}" data-chart-mode="tv">กราฟแท่งเทียน (TradingView)</button>
-          <button type="button" class="wl-chart-tab${chartMode === 'svg' ? ' active' : ''}" data-chart-mode="svg">กราฟปิด + EMA20/50</button>
+          <button type="button" class="wl-chart-tab${chartMode === 'svg' ? ' active' : ''}" data-chart-mode="svg">กราฟวิเคราะห์ (Pro · EMA20/50)</button>
         </div>
         ${chartMode === 'tv' ? `<div class="wl-tf-pills" role="group" aria-label="ช่วงเวลา">${intervals.map(([val, lbl]) => `<button type="button" class="wl-tf-pill${tvInterval === val ? ' active' : ''}" data-tv-tf="${val}">${lbl}</button>`).join('')}</div>` : ''}
       </div>`;
 
     if (chartMode === 'svg') {
+      if (typeof window !== 'undefined' && window.MarketCharts && typeof window.MarketCharts.mountPriceChart === 'function') {
+        return `${header}<div id="wl-pro-chart" class="wl-pro-chart"></div>`;
+      }
       return `${header}${renderSvgChartBody(asset, cur)}`;
     }
 
@@ -775,6 +778,19 @@ if (typeof document !== 'undefined') {
 
     if (chartMode === 'tv') {
       mountTradingViewChart(asset);
+    } else if (typeof window !== 'undefined' && window.MarketCharts && typeof window.MarketCharts.mountPriceChart === 'function') {
+      const host = panel.querySelector('#wl-pro-chart');
+      if (host) {
+        const cur = asset.currency || (asset.market === 'Thai' ? 'THB' : 'USD');
+        window.MarketCharts.mountPriceChart(host, {
+          points: asset.returnHistory,
+          symbol: asset.symbol,
+          currency: cur,
+          high20: asset.high20,
+          atrStop: asset.suggestedStop,
+          height: 320,
+        });
+      }
     }
   }
 

@@ -39,7 +39,13 @@ if(typeof window!=='undefined'&&typeof document!=='undefined'){
     const points=indexChartPoints((Array.isArray(index.chart)?index.chart:[]).map(p=>p.value));
     const chart=document.querySelector(`#${prefix}-chart`);chart.style.display=points?'block':'none';chart.classList.toggle('negative',direction<0);
     document.querySelector(`#${prefix}-chart-line`).setAttribute('points',points);
-    const caption=btc?'กราฟ 24 ชม. · แท่ง 15 นาที (UTC)':`กราฟแท่ง 15 นาที · ${index.chartDate||''}${card.key==='SP500'?' (นิวยอร์ก)':''}`;
+    if(points&&typeof window!=='undefined'&&window.MarketCharts&&typeof window.MarketCharts.mountPulseChart==='function'&&chart&&typeof chart.insertAdjacentElement==='function'){
+      let proHost=document.querySelector(`#${prefix}-pro-chart`);
+      if(!proHost){proHost=document.createElement('div');proHost.id=`${prefix}-pro-chart`;proHost.className='mc-pulse-host';chart.insertAdjacentElement('afterend',proHost);}
+      chart.classList.add('sr-only-chart');
+      window.MarketCharts.mountPulseChart(proHost,{points:index.chart,previousClose:index.previousClose,currency:btc?'USD':'',isPositive:!(direction<0),height:86});
+    }
+    const caption=btc?'กราฟ 24 ชม. · แท่ง 15 นาที (UTC) · ชี้บนกราฟเพื่อดูราคา':'กราฟแท่ง 15 นาที · '+(index.chartDate||'')+(card.key==='SP500'?' (นิวยอร์ก)':'')+' · ชี้บนกราฟเพื่อดูราคา';
     document.querySelector(`#${prefix}-chart-caption`).textContent=points?caption:'กราฟยังไม่พร้อม';
     chart.setAttribute('aria-label',`${card.name} · ${caption}`);
     const source=document.querySelector(`#${prefix}-source`);
