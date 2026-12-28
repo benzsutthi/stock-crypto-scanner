@@ -479,7 +479,7 @@ def _load_snapshot_prices(data_dir: Path | None = None) -> dict[str, tuple[float
             continue
         try:
             payload = json.loads(fpath.read_text(encoding='utf-8'))
-            for row in payload.get('stocks') or payload.get('crypto') or payload.get('items') or []:
+            for row in payload.get('assets') or payload.get('stocks') or payload.get('crypto') or payload.get('items') or []:
                 sym = str(row.get('symbol') or '').strip().upper()
                 p = row.get('price')
                 curr = str(row.get('currency') or default_curr).strip().upper()

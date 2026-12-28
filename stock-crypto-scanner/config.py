@@ -13,7 +13,7 @@ BINANCE_MIN_VOL_USD = 8000000    # กรองเฉพาะเหรียญ
 CRYPTO_TOP_LIMIT = 150           # จำนวนคริปโทในหน้าเว็บ จัดอันดับตาม Market Cap
 BINANCE_TOP_LIMIT = CRYPTO_TOP_LIMIT  # จำนวนเหรียญสูงสุดของสแกนเนอร์ Binance
 
-# รายชื่อหุ้น/ETF ที่จดทะเบียนในสหรัฐ 200 ticker (curated universe ไม่ใช่อันดับ Market Cap)
+# รายชื่อหุ้น/ETF ที่จดทะเบียนในสหรัฐ 232 ticker (curated universe + Core/Income/Crypto ETFs + AI/Growth leaders)
 US_STOCKS = [
     # Mega Cap Tech & AI
     "NVDA", "AAPL", "MSFT", "GOOGL", "AMZN", "META", "TSLA", "AVGO", "AMD", "PLTR",
@@ -22,6 +22,9 @@ US_STOCKS = [
     # Crypto / FinTech / High Growth
     "COIN", "MSTR", "MARA", "RIOT", "HOOD", "XYZ", "PYPL", "V", "MA", "AXP",
     "SHOP", "UBER", "ABNB", "DASH", "SNOW", "DDOG", "NET", "CRWD", "PANW", "ZS",
+    # AI Infrastructure, Power, Space & 2026 High-Growth Leaders
+    "APP", "VRT", "VST", "CEG", "GEV", "ANET", "SOFI", "NU", "MELI", "SE",
+    "RKLB", "RDDT", "AXON", "HIMS", "DUOL", "OKLO", "ASTS",
     # EV / Clean Tech / Industrials
     "RIVN", "LCID", "NIO", "LI", "XPEV", "CAT", "DE", "BA", "GE", "LMT",
     # Healthcare & Pharma
@@ -30,8 +33,10 @@ US_STOCKS = [
     "WMT", "COST", "TGT", "HD", "NKE", "SBUX", "MCD", "DIS", "SPOT", "ROKU",
     # Financials & Energy
     "JPM", "BAC", "WFC", "C", "GS", "MS", "BLK", "XOM", "CVX", "COP",
-    # Index & Major ETFs
+    # Index, Income, Crypto & Macro ETFs
     "SPY", "QQQ", "IWM", "DIA", "SMH", "SOXX", "ARKK", "XLF", "XLE", "XLK",
+    "VOO", "VTI", "VT", "QQQM", "SCHD", "VIG", "JEPI", "JEPQ", "QQQI",
+    "IBIT", "FBTC", "ETHA", "GLD", "SLV", "TLT",
     # Enterprise software, semiconductor & cybersecurity
     "CSCO", "IBM", "NOW", "INTU", "ACN", "CDNS", "SNPS", "ADI", "NXPI", "MCHP",
     "ON", "MPWR", "DELL", "HPE", "HPQ", "WDAY", "TEAM", "MDB", "HUBS", "FTNT",
@@ -51,7 +56,7 @@ US_STOCKS = [
     "SLB", "EOG", "OXY", "MPC", "PSX", "VLO", "FCX", "NEM", "NUE", "LIN"
 ]
 
-# รายชื่อหุ้นไทย SET100 ครบเซ็ต (Thai SET100 Tickers)
+# รายชื่อหุ้นไทย SET100 + Thai ETFs & Popular DRs (110 Tickers)
 THAI_STOCKS = [
     "AAV.BK", "ADVANC.BK", "AMATA.BK", "AOT.BK", "AP.BK", "AWC.BK", "BAM.BK", "BANPU.BK",
     "BBL.BK", "BCH.BK", "BCP.BK", "BCPG.BK", "BDMS.BK", "BEM.BK", "BGRIM.BK", "BH.BK",
@@ -65,12 +70,17 @@ THAI_STOCKS = [
     "PTTEP.BK", "PTTGC.BK", "QH.BK", "RATCH.BK", "RBF.BK", "RCL.BK", "SAPPE.BK", "SAWAD.BK",
     "SCB.BK", "SCC.BK", "SCGP.BK", "SIRI.BK", "SISB.BK", "SJWD.BK", "SPALI.BK", "SPRC.BK",
     "STA.BK", "STECON.BK", "TASCO.BK", "TCAP.BK", "THANI.BK", "THCOM.BK", "TIDLOR.BK", "TISCO.BK",
-    "TLI.BK", "TOP.BK", "TRUE.BK", "TTB.BK", "TU.BK", "VGI.BK", "WHA.BK"
+    "TLI.BK", "TOP.BK", "TRUE.BK", "TTB.BK", "TU.BK", "VGI.BK", "WHA.BK",
+    # Thai ETFs, Popular DRs & Watchlist/Portfolio Tickers
+    "1DIV.BK", "VIBE.BK", "TDEX.BK", "NDX01.BK", "E1VFVN3001.BK",
+    "NVDA80.BK", "AAPL80.BK", "MSFT80.BK", "GOOG80.BK"
 ]
 
 # รายชื่อเหรียญคริปโตสำรอง (Fallback Crypto List กรณีต่อ API ไม่ได้)
 CRYPTO_LIST = [
     "BTC-USD", "ETH-USD", "SOL-USD", "BNB-USD", "XRP-USD", "DOGE-USD", "ADA-USD",
     "AVAX-USD", "LINK-USD", "SUI-USD", "NEAR-USD", "RENDER-USD", "SHIB-USD", "PEPE-USD",
-    "DOT-USD", "ATOM-USD", "APT-USD", "TAO-USD", "INJ-USD", "FET-USD", "ENA-USD", "UNI-USD"
+    "DOT-USD", "ATOM-USD", "APT-USD", "TAO-USD", "INJ-USD", "FET-USD", "ENA-USD", "UNI-USD",
+    "ONDO-USD", "HYPE-USD", "TRX-USD", "TON-USD", "AAVE-USD", "ARB-USD", "OP-USD",
+    "LTC-USD", "BCH-USD", "XLM-USD", "HBAR-USD", "WLD-USD", "PENDLE-USD", "JUP-USD"
 ]
