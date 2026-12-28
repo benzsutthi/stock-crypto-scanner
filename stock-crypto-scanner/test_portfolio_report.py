@@ -8,6 +8,7 @@ from portfolio_report import (
     already_sent_today,
     build_portfolio_flex,
     check_or_wait_schedule_time,
+    fetch_complete_portfolio,
     parse_portfolio_csv,
     parse_sheet_csv_url,
     send_once,
@@ -147,6 +148,64 @@ class PortfolioReportTest(unittest.TestCase):
         self.assertEqual(mstrb['currency'], 'THB')
         self.assertEqual(nvda['currency'], 'USD')
         self.assertAlmostEqual(mstrb['val_thb'], 30711.49, places=2)
+
+    def test_fetch_complete_portfolio_retries_on_googlefinance_na(self):
+        csv_na = '\n'.join([
+            'Ticker,Asset Class,Shares/Units,avg invest,Current Price,Current Value THB,Total invest CostTHB',
+            'MSTR,Stock (US),10,120,#N/A,#N/A,40800',
+            'BTCTHB,Crypto,0.1,3000000,1600000,160000,300000',
+        ])
+        csv_ok = '\n'.join([
+            'Ticker,Asset Class,Shares/Units,avg invest,Current Price,Current Value THB,Total invest CostTHB',
+            'MSTR,Stock (US),10,120,65.90,22406,40800',
+            'BTCTHB,Crypto,0.1,3000000,1600000,160000,300000',
+        ])
+        responses = iter([csv_na, csv_ok])
+        sleeps = []
+        summary = fetch_complete_portfolio(
+            'https://example.com/csv',
+            max_attempts=3,
+            retry_delay=5.0,
+            fetch_fn=lambda url, timeout=30: next(responses),
+            price_lookup_fn=lambda items: ({}, None),
+            sleep_fn=lambda s: sleeps.append(s),
+        )
+        self.assertEqual(sleeps, [5.0])
+        self.assertEqual(summary['missing_price_symbols'], [])
+        mstr = next(x for x in summary['items'] if x['symbol'] == 'MSTR')
+        self.assertAlmostEqual(mstr['val_thb'], 22406.0, places=2)
+        self.assertLess(mstr['pnl_pct'], -40.0)
+
+    def test_fetch_complete_portfolio_uses_live_fallback_when_sheet_stays_na(self):
+        csv_na = '\n'.join([
+            'Ticker,Asset Class,Shares/Units,avg invest,Current Price,Current Value THB,Total invest CostTHB',
+            'MSTR,Stock (US),10,120,Loading...,,40800',
+            'BTCTHB,Crypto,0.1,3000000,1600000,160000,300000',
+        ])
+        summary = fetch_complete_portfolio(
+            'https://example.com/csv',
+            max_attempts=2,
+            retry_delay=0.0,
+            fetch_fn=lambda url, timeout=30: csv_na,
+            price_lookup_fn=lambda items: ({'MSTR': 65.90}, 34.0),
+            sleep_fn=lambda s: None,
+        )
+        self.assertEqual(summary['missing_price_symbols'], [])
+        mstr = next(x for x in summary['items'] if x['symbol'] == 'MSTR')
+        self.assertAlmostEqual(mstr['val_thb'], 10 * 65.90 * 34.0, places=2)
+        self.assertAlmostEqual(mstr['pnl_pct'], ((22406.0 - 40800.0) / 40800.0) * 100, places=2)
+
+    def test_flex_negative_total_pnl_includes_minus_sign(self):
+        csv_loss = '\n'.join([
+            'Ticker,Asset Class,Shares/Units,avg invest,Current Price,Current Value THB,Total invest CostTHB',
+            'BTCTHB,Crypto,1,1000,500,500,1000',
+        ])
+        summary = parse_portfolio_csv(csv_loss)
+        flex = build_portfolio_flex(summary, now=datetime(2026, 12, 28, 1, 0, tzinfo=timezone.utc))
+        flex_str = str(flex)
+        self.assertIn('-฿500 (-50.0%)', flex_str)
+        self.assertIn('(-50.00%)', flex['altText'])
+        self.assertNotIn('--', flex['altText'])
 
 
 if __name__ == '__main__':

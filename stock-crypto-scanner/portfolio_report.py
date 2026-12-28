@@ -60,7 +60,11 @@ def _num(val) -> float | None:
         return None
 
 
-def parse_portfolio_csv(csv_text: str) -> dict:
+def parse_portfolio_csv(
+    csv_text: str,
+    live_prices: dict[str, float] | None = None,
+    live_usd_thb: float | None = None,
+) -> dict:
     clean_text = (csv_text or '').lstrip('\ufeff').lstrip()
     if re.match(r'^(<!doctype\s+html|<html)', clean_text, re.I):
         raise ValueError('Google Sheets returned an HTML/login page instead of CSV (check Anyone with the link sharing)')
@@ -167,20 +171,34 @@ def parse_portfolio_csv(csv_text: str) -> dict:
         })
 
     usd_thb = sum(inferred_rates) / len(inferred_rates) if inferred_rates else 34.5
+    fx_rate = live_usd_thb if (live_usd_thb is not None and live_usd_thb > 0) else usd_thb
+    live_map = live_prices or {}
     enriched = []
+    missing_price_symbols = []
     for it in items:
         cost_thb = it['cost_thb']
         if cost_thb is None or cost_thb <= 0:
             cost_thb = it['qty'] * it['cost'] * (usd_thb if it['currency'] == 'USD' else 1.0)
         val_thb = it['val_thb']
+        price = it['price']
+        price_missing = False
         if val_thb is None or val_thb <= 0:
-            unit_val = it['price'] if (it['price'] and it['price'] > 0) else it['cost']
-            val_thb = it['qty'] * unit_val * (usd_thb if it['currency'] == 'USD' else 1.0)
+            if price is not None and price > 0:
+                val_thb = it['qty'] * price * (fx_rate if it['currency'] == 'USD' else 1.0)
+            elif it['symbol'] in live_map and live_map[it['symbol']] > 0:
+                price = float(live_map[it['symbol']])
+                val_thb = it['qty'] * price * (fx_rate if it['currency'] == 'USD' else 1.0)
+            else:
+                price_missing = True
+                missing_price_symbols.append(it['symbol'])
+                val_thb = it['qty'] * it['cost'] * (usd_thb if it['currency'] == 'USD' else 1.0)
         pnl_thb = val_thb - cost_thb
         # Always compute pnl_pct from actual THB value/cost when cost_thb > 0 so percentage ratios never diverge
         pnl_pct = (pnl_thb / cost_thb * 100) if cost_thb > 0 else (it['pnl_pct'] if it['pnl_pct'] is not None else 0.0)
         enriched.append({
             **it,
+            'price': price,
+            'price_missing': price_missing,
             'cost_thb': cost_thb,
             'val_thb': val_thb,
             'pnl_thb': pnl_thb,
@@ -202,7 +220,8 @@ def parse_portfolio_csv(csv_text: str) -> dict:
         'total_value_thb': total_value,
         'total_pnl_thb': total_pnl,
         'total_pnl_pct': total_pnl_pct,
-        'usd_thb': round(usd_thb, 2),
+        'usd_thb': round(fx_rate, 2),
+        'missing_price_symbols': missing_price_symbols,
     }
 
 
@@ -214,7 +233,7 @@ def build_portfolio_flex(summary: dict, now: datetime | None = None) -> dict:
     total_pnl = summary['total_pnl_thb']
     total_pct = summary['total_pnl_pct']
     pnl_color = '#00E676' if total_pnl >= 0 else '#FF5252'
-    pnl_sign = '+' if total_pnl >= 0 else ''
+    pnl_sign = '+' if total_pnl >= 0 else '-'
 
     items = summary['items']
     top_items = items[:10]
@@ -223,8 +242,9 @@ def build_portfolio_flex(summary: dict, now: datetime | None = None) -> dict:
 
     rows = []
     for item in top_items:
-        c = '#00E676' if item['pnl_pct'] >= 0 else '#FF5252'
-        sign = '+' if item['pnl_pct'] >= 0 else ''
+        display_pct = 0.0 if abs(item['pnl_pct']) < 0.05 else item['pnl_pct']
+        c = '#00E676' if display_pct >= 0 else '#FF5252'
+        sign = '+' if display_pct >= 0 else ''
         bar_w = f"{min(100, max(3, round(item['alloc_pct'])))}%"
         rows.append({
             'type': 'box',
@@ -238,7 +258,7 @@ def build_portfolio_flex(summary: dict, now: datetime | None = None) -> dict:
                         {'type': 'text', 'text': item['symbol'], 'weight': 'bold', 'size': 'sm', 'color': '#F3F4F6', 'flex': 3},
                         {'type': 'text', 'text': f"{item['alloc_pct']:.1f}%", 'weight': 'bold', 'size': 'sm', 'color': '#A8F05F', 'align': 'end', 'flex': 2},
                         {'type': 'text', 'text': f"฿{item['val_thb']:,.0f}", 'size': 'xs', 'color': '#D1D5DB', 'align': 'end', 'flex': 3},
-                        {'type': 'text', 'text': f"{sign}{item['pnl_pct']:.1f}%", 'size': 'xs', 'color': c, 'align': 'end', 'flex': 2},
+                        {'type': 'text', 'text': f"{sign}{display_pct:.1f}%", 'size': 'xs', 'color': c, 'align': 'end', 'flex': 2},
                     ],
                 },
                 {
@@ -336,7 +356,7 @@ def build_portfolio_flex(summary: dict, now: datetime | None = None) -> dict:
 
     return {
         'type': 'flex',
-        'altText': f"📊 สรุปพอร์ต {local:%d/%m}: ฿{total_val:,.0f} ({pnl_sign}{total_pct:.2f}%)",
+        'altText': f"📊 สรุปพอร์ต {local:%d/%m}: ฿{total_val:,.0f} ({pnl_sign}{abs(total_pct):.2f}%)",
         'contents': bubble,
     }
 
@@ -427,6 +447,139 @@ def fetch_sheet_csv(csv_url: str, timeout: int = 30) -> str:
     raise last_err or RuntimeError('Failed to fetch Google Sheets CSV')
 
 
+def _fetch_yahoo_price(ticker: str, get_fn=None, timeout: int = 10) -> tuple[float | None, str | None]:
+    getter = get_fn or requests.get
+    try:
+        resp = getter(
+            f'https://query1.finance.yahoo.com/v8/finance/chart/{ticker}?range=5d&interval=1d',
+            headers={'User-Agent': 'Mozilla/5.0'},
+            timeout=timeout,
+        )
+        if resp.status_code != 200:
+            return None, None
+        result = (resp.json().get('chart') or {}).get('result') or []
+        if not result:
+            return None, None
+        meta = result[0].get('meta') or {}
+        price = meta.get('regularMarketPrice')
+        currency = meta.get('currency')
+        if price is not None and math.isfinite(float(price)) and float(price) > 0:
+            return float(price), (str(currency).upper() if currency else None)
+    except Exception:
+        return None, None
+    return None, None
+
+
+def _load_snapshot_prices(data_dir: Path | None = None) -> dict[str, tuple[float, str]]:
+    base_dir = data_dir or (Path(__file__).resolve().parent / 'data')
+    prices: dict[str, tuple[float, str]] = {}
+    for fname, default_curr in (('stocks.json', 'USD'), ('crypto.json', 'USD')):
+        fpath = base_dir / fname
+        if not fpath.exists():
+            continue
+        try:
+            payload = json.loads(fpath.read_text(encoding='utf-8'))
+            for row in payload.get('stocks') or payload.get('crypto') or payload.get('items') or []:
+                sym = str(row.get('symbol') or '').strip().upper()
+                p = row.get('price')
+                curr = str(row.get('currency') or default_curr).strip().upper()
+                if sym and p is not None and math.isfinite(float(p)) and float(p) > 0:
+                    prices[sym] = (float(p), curr)
+        except Exception:
+            continue
+    return prices
+
+
+def lookup_fallback_prices(
+    missing_items: list[dict],
+    data_dir: Path | None = None,
+    get_fn=None,
+) -> tuple[dict[str, float], float | None]:
+    """Look up live prices from Yahoo Finance (then local snapshots) when Google Sheets returns #N/A / Loading."""
+    if not missing_items:
+        return {}, None
+    snapshots = _load_snapshot_prices(data_dir=data_dir)
+    live_usd_thb: float | None = None
+    if any(it.get('currency') == 'USD' or 'crypto' in str(it.get('asset_class') or '').lower() for it in missing_items):
+        fx_val, _ = _fetch_yahoo_price('THB=X', get_fn=get_fn)
+        if fx_val and 20 < fx_val < 60:
+            live_usd_thb = fx_val
+
+    resolved: dict[str, float] = {}
+    for it in missing_items:
+        sym = str(it.get('symbol') or '').strip().upper()
+        curr = str(it.get('currency') or 'THB').upper()
+        asset_class = str(it.get('asset_class') or '').lower()
+        if not sym:
+            continue
+
+        y_ticker = None
+        if 'crypto' in asset_class:
+            base = sym[:-3] if sym.endswith('THB') and len(sym) > 3 else sym
+            y_ticker = f'{base}-USD'
+        elif curr == 'USD':
+            y_ticker = sym
+        elif ('th' in asset_class and 'fund' not in asset_class) and re.fullmatch(r'[A-Z0-9.-]+', sym):
+            y_ticker = f'{sym}.BK'
+
+        if y_ticker:
+            y_price, y_curr = _fetch_yahoo_price(y_ticker, get_fn=get_fn)
+            if y_price is not None:
+                if y_curr == curr or y_curr is None:
+                    resolved[sym] = y_price
+                    continue
+                if y_curr == 'USD' and curr == 'THB' and live_usd_thb:
+                    resolved[sym] = y_price * live_usd_thb
+                    continue
+
+        snap = snapshots.get(sym)
+        if snap and snap[1] == curr:
+            resolved[sym] = snap[0]
+
+    return resolved, live_usd_thb
+
+
+def fetch_complete_portfolio(
+    csv_url: str,
+    timeout: int = 30,
+    max_attempts: int = 3,
+    retry_delay: float = 5.0,
+    fetch_fn=None,
+    price_lookup_fn=None,
+    sleep_fn=time.sleep,
+) -> dict:
+    """Fetch Google Sheets CSV, retrying if GOOGLEFINANCE cells return #N/A/Loading, then falling back to live quotes."""
+    fetcher = fetch_fn or fetch_sheet_csv
+    lookup = price_lookup_fn or lookup_fallback_prices
+    csv_text = ''
+    summary = None
+
+    for attempt in range(max(1, max_attempts)):
+        csv_text = fetcher(csv_url, timeout=timeout)
+        summary = parse_portfolio_csv(csv_text)
+        missing = summary.get('missing_price_symbols') or []
+        if not missing:
+            return summary
+        if attempt < max_attempts - 1:
+            print(
+                f"Google Sheets returned missing prices for {', '.join(missing)} "
+                f"(GOOGLEFINANCE loading/#N/A); retrying in {int(retry_delay)}s..."
+            )
+            sleep_fn(retry_delay)
+
+    missing_items = [it for it in summary['items'] if it.get('price_missing')]
+    if missing_items:
+        fallback_prices, live_usd_thb = lookup(missing_items)
+        if fallback_prices:
+            recovered = ', '.join(sorted(fallback_prices.keys()))
+            print(f"Recovered missing Google Sheets prices via live fallback: {recovered}")
+            summary = parse_portfolio_csv(csv_text, live_prices=fallback_prices, live_usd_thb=live_usd_thb)
+        still_missing = summary.get('missing_price_symbols') or []
+        if still_missing:
+            print(f"WARNING: Could not fetch live prices for {', '.join(still_missing)}; fell back to cost.")
+    return summary
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--dry-run', action='store_true')
@@ -461,8 +614,7 @@ def main():
     report_date = now.astimezone(BANGKOK).date().isoformat()
 
     csv_url = parse_sheet_csv_url(sheet_url)
-    csv_text = fetch_sheet_csv(csv_url, timeout=30)
-    summary = parse_portfolio_csv(csv_text)
+    summary = fetch_complete_portfolio(csv_url, timeout=30)
     print(f"Fetched {len(summary['items'])} holdings from Google Sheets (USD/THB ~{summary['usd_thb']}).")
     flex_msg = build_portfolio_flex(summary, now=now)
 

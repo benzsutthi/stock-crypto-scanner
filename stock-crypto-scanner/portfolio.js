@@ -971,14 +971,26 @@ if (typeof document !== 'undefined') {
     sheetSyncInFlight = (async () => {
       try {
         const csvUrl = parseGoogleSheetUrl(rawUrl);
-        const fetchOpts = { cache: 'no-store' };
-        if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
-          fetchOpts.signal = AbortSignal.timeout(20000);
+        const fetchSheet = async () => {
+          const fetchOpts = { cache: 'no-store' };
+          if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+            fetchOpts.signal = AbortSignal.timeout(20000);
+          }
+          const response = await fetch(csvUrl, fetchOpts);
+          if (!response.ok) throw new Error(`HTTP ${response.status} (ตรวจสอบว่าเปิดแชร์ลิงก์แบบ Anyone with the link)`);
+          return parsePortfolioCsv(await response.text());
+        };
+        let { holdings: imported, inferredUsdThbRate } = await fetchSheet();
+        const hasMissingPrices = (list) => list.some((h) => h.sheetPrice === null && h.sheetValueThb === null);
+        if (imported.length && hasMissingPrices(imported)) {
+          setSyncStatus('กำลังรอ Google Sheets โหลดราคา GOOGLEFINANCE...', '');
+          await new Promise((r) => setTimeout(r, 3000));
+          const retry = await fetchSheet();
+          if (retry.holdings.length) {
+            imported = retry.holdings;
+            if (retry.inferredUsdThbRate) inferredUsdThbRate = retry.inferredUsdThbRate;
+          }
         }
-        const response = await fetch(csvUrl, fetchOpts);
-        if (!response.ok) throw new Error(`HTTP ${response.status} (ตรวจสอบว่าเปิดแชร์ลิงก์แบบ Anyone with the link)`);
-        const csvText = await response.text();
-        const { holdings: imported, inferredUsdThbRate } = parsePortfolioCsv(csvText);
         if (!imported.length) throw new Error('ไม่พบรายการที่มีจำนวนและต้นทุน > 0');
         // Save URL only after fetch and CSV parsing succeed so bad edits cannot overwrite a working link
         saveJson(SHEET_URL_KEY, rawUrl);
