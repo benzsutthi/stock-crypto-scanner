@@ -658,8 +658,12 @@ if (typeof document !== 'undefined') {
       const liveText = item.hasLivePrice
         ? `${item.marketPrice !== null ? fmtMoney(item.marketPrice, item.currency) : fmtMoney(item.valueBase, base)}<br><small class="signal-empty">${sourceLabel}</small>`
         : '<span class="signal-empty">ใช้ต้นทุน</span>';
+      const wlSym = item.market === 'Crypto' && item.symbol.endsWith('THB') && item.symbol.length > 3
+        ? item.symbol.slice(0, -3)
+        : item.symbol;
+      const wlHref = `watchlist.html?asset=${encodeURIComponent(`${item.market}:${wlSym}`)}`;
       return `<tr>
-        <td><span class="asset-name">${esc(item.symbol)}</span><small class="signal-empty">${esc(item.name !== item.symbol ? item.name : '')}</small></td>
+        <td><a class="asset-name port-sym-link" href="${wlHref}" title="เปิดกราฟและสัญญาณเชิงลึกใน Watchlist">${esc(item.symbol)} ↗</a><small class="signal-empty">${esc(item.name !== item.symbol ? item.name : '')}</small></td>
         <td><span class="market-badge ${esc(item.market.toLowerCase())}">${marketLabel}</span></td>
         <td class="align-right">${fmtQty(item.quantity)}</td>
         <td class="align-right">${fmtMoney(item.cost, item.currency)}</td>

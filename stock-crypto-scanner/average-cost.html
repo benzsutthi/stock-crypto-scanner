@@ -9,24 +9,24 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css?v=ui-v1">
-  <link rel="stylesheet" href="screener.css?v=ui-v1">
+  <link rel="stylesheet" href="screener.css?v=ui-v4">
   <link rel="stylesheet" href="average-cost.css?v=ui-v1">
   <link rel="stylesheet" href="brand.css?v=ui-v1">
-  <link rel="stylesheet" href="ui-upgrade.css?v=ui-pro-v1">
+  <link rel="stylesheet" href="ui-upgrade.css?v=ui-pro-v2">
   <link rel="icon" type="image/png" href="favicon.png">
 </head>
 <body>
   <div class="shell">
     <aside class="sidebar">
       <a class="brand logo-brand" href="index.html" aria-label="MarketScope ภาพรวมตลาด"><img src="marketscope-logo.png" alt="MarketScope — Stock · Crypto · Screener" width="1000" height="275"></a>
-      <div class="side-label">WORKSPACE</div>
-      <a class="nav" href="index.html"><span>▦</span> ภาพรวมตลาด</a>
-      <a class="nav" href="index.html#screener"><span>⌕</span> Stock & Crypto screener</a>
+      <div class="side-label">ตลาด &amp; วิเคราะห์</div>
+      <a class="nav" href="index.html"><span>▦</span> ภาพรวม &amp; Screener</a>
       <a class="nav" href="regime.html"><span>◰</span> สภาวะตลาด · Regime</a>
       <a class="nav watchlist-link" href="watchlist.html"><span>★</span> Watchlist · ติดตามเชิงลึก</a>
+      <a class="nav calendar-link" href="calendar.html"><span>◫</span> ปฏิทินเศรษฐกิจ · ETF Flow</a>
+      <div class="side-label markets-label">พอร์ต &amp; เครื่องมือ</div>
       <a class="nav portfolio-link" href="portfolio.html"><span>◔</span> Portfolio · พอร์ตของฉัน</a>
       <a class="nav active" href="average-cost.html" aria-current="page"><span>∑</span> CostPilot · วางแผนต้นทุน</a>
-      <a class="nav calendar-link" href="calendar.html"><span>◫</span> ปฏิทินเศรษฐกิจ · Macro</a>
       <div class="sidebar-bottom"><p>วางแผนต้นทุนก่อนซื้อเพิ่ม<br>รองรับหุ้นและคริปโท</p></div>
     </aside>
     <main class="main">
@@ -80,11 +80,13 @@
   </div>
   <nav class="mobile-tab-bar" aria-label="เมนูหลักมือถือ">
     <a class="mobile-tab" href="index.html"><span>▦</span><small>ภาพรวม</small></a>
+    <a class="mobile-tab" href="regime.html"><span>◰</span><small>Regime</small></a>
     <a class="mobile-tab" href="watchlist.html"><span>★</span><small>Watchlist</small></a>
     <a class="mobile-tab" href="portfolio.html"><span>◔</span><small>พอร์ต</small></a>
-    <a class="mobile-tab" href="calendar.html"><span>📅</span><small>ปฏิทิน</small></a>
-    <a class="mobile-tab active" href="average-cost.html" aria-current="page"><span>∑</span><small>CostPilot</small></a>
+    <a class="mobile-tab" href="calendar.html"><span>◫</span><small>ปฏิทิน</small></a>
+    <a class="mobile-tab active" href="average-cost.html" aria-current="page"><span>∑</span><small>ต้นทุน</small></a>
   </nav>
+  <script src="nav.js?v=nav-v1"></script>
   <script src="average-cost.js"></script>
 </body>
 </html>
