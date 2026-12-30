@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#070b12">
+  <meta name="description" content="วิเคราะห์สภาวะตลาด Market Regime, Market Breadth, EMA200, Advance/Decline Ratio และ Sector Heatmap ครบ 3 ตลาด">
+  <title>Market Regime &amp; Breadth · สภาวะตลาดและหมวดอุตสาหกรรม — MarketScope</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css?v=ui-v1">
+  <link rel="stylesheet" href="screener.css?v=ui-v4">
+  <link rel="stylesheet" href="brand.css?v=ui-v1">
+  <link rel="stylesheet" href="market-charts.css?v=charts-v1">
+  <link rel="stylesheet" href="ui-upgrade.css?v=ui-pro-v1">
+  <link rel="stylesheet" href="regime.css?v=regime-v1">
+  <link rel="icon" type="image/png" href="favicon.png">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <a class="brand logo-brand" href="index.html" aria-label="MarketScope ภาพรวมตลาด"><img src="marketscope-logo.png" alt="MarketScope — Stock · Crypto · Screener" width="1000" height="275"></a>
+      <div class="side-label">WORKSPACE</div>
+      <a class="nav" href="index.html"><span>▦</span> ภาพรวมตลาด</a>
+      <a class="nav mobile-nav" href="index.html#screener"><span>⌕</span> Stock &amp; Crypto screener</a>
+      <a class="nav active" href="regime.html" aria-current="page"><span>◰</span> สภาวะตลาด · Regime</a>
+      <a class="nav watchlist-link" href="watchlist.html"><span>★</span> Watchlist · ติดตามเชิงลึก</a>
+      <a class="nav portfolio-link" href="portfolio.html"><span>◔</span> Portfolio · พอร์ตของฉัน</a>
+      <a class="nav calculator-link" href="average-cost.html"><span>∑</span> CostPilot · วางแผนต้นทุน</a>
+      <a class="nav calendar-link" href="calendar.html"><span>◫</span> ปฏิทินเศรษฐกิจ · ETF Flow</a>
+      <div class="sidebar-bottom"><p>อ่านภาพใหญ่ตลาด (Breadth)<br>และทิศทางเงินหมุนในแต่ละหมวด</p></div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="breadcrumb">วิเคราะห์ภาพใหญ่ <span>/</span> <b>Market Regime &amp; Breadth</b></div>
+        <div class="top-right">
+          <span class="date" id="regime-updated">กำลังโหลด...</span>
+          <a class="back-link" href="index.html">← กลับไป Screener</a>
+        </div>
+      </header>
+
+      <section class="rg-hero">
+        <div>
+          <span class="eyebrow">MARKET REGIME · BREADTH &amp; SECTOR ROTATION</span>
+          <h1>สภาวะตลาดภาพรวม<br><span>Market Regime &amp; Breadth</span></h1>
+          <p>วัดสุขภาพตลาดจริงจากสินทรัพย์ทั้งหมดในระบบ (EMA20/50/200, Advance/Decline, RSI, โซนสะสม DCA และ Sector Heatmap) เพื่อช่วยตัดสินใจก่อนลงมือซื้อขาย</p>
+        </div>
+        <button type="button" id="regime-refresh" class="refresh-btn"><span>↻</span> รีเฟรชข้อมูล</button>
+      </section>
+
+      <section class="rg-toolbar" aria-label="เลือกตลาดสำหรับวิเคราะห์สภาวะตลาด">
+        <div class="rg-tabs" role="tablist">
+          <button type="button" class="rg-tab active" role="tab" aria-selected="true" data-rg-market="All">ทุกตลาด (Global)</button>
+          <button type="button" class="rg-tab" role="tab" aria-selected="false" data-rg-market="US">US Stock &amp; ETF</button>
+          <button type="button" class="rg-tab" role="tab" aria-selected="false" data-rg-market="Thai">TH Stock &amp; DR</button>
+          <button type="button" class="rg-tab" role="tab" aria-selected="false" data-rg-market="Crypto">Crypto Top 150</button>
+        </div>
+      </section>
+
+      <section class="rg-banner" aria-label="สรุปสภาวะตลาดปัจจุบัน">
+        <div class="rg-gauge-col">
+          <canvas id="regime-gauge" width="240" height="136" role="img" aria-label="มาตรวัดคะแนนสภาวะตลาด"></canvas>
+        </div>
+        <div class="rg-verdict-col">
+          <span id="regime-badge" class="rg-badge">LOADING</span>
+          <h2 id="regime-verdict">กำลังประมวลผลสภาวะตลาด...</h2>
+          <p id="regime-action" class="rg-action-box">กำลังวิเคราะห์ข้อมูล EMA200, Advance/Decline และ RSI จากทุกตลาด...</p>
+          <div id="regime-sample-meta" class="rg-sample-meta"></div>
+          <div id="regime-external-pills" class="rg-ext-pills"></div>
+        </div>
+      </section>
+
+      <section aria-label="เปรียบเทียบสภาวะทั้ง 3 ตลาด">
+        <div id="cross-market-grid" class="rg-mkt-grid"></div>
+      </section>
+
+      <section class="rg-two-col" aria-label="รายละเอียด Breadth และโซนสะสม">
+        <div class="rg-panel">
+          <div class="rg-panel-head">
+            <h3>โครงสร้างเทรนด์และโมเมนตัม (Market Breadth)</h3>
+            <small>สัดส่วนสินทรัพย์ที่ยืนเหนือเส้นค่าเฉลี่ย</small>
+          </div>
+          <div id="breadth-meters"></div>
+        </div>
+
+        <div class="rg-panel">
+          <div class="rg-panel-head">
+            <h3>การกระจายโซนสะสม (DCA Zones)</h3>
+            <small>ประเมินความถูก-แพงทั้งตลาด</small>
+          </div>
+          <div id="zone-breakdown"></div>
+        </div>
+      </section>
+
+      <section class="rg-panel" style="margin-bottom:20px" aria-label="Sector Heatmap หมวดอุตสาหกรรม">
+        <div class="rg-panel-head">
+          <div>
+            <h3>Sector Rotation &amp; Heatmap</h3>
+            <small>วัดทิศทางเงินไหลเข้า-ออกรายหมวดอุตสาหกรรม (เรียงตาม Relative Strength 20D)</small>
+          </div>
+          <div class="rg-sec-controls">
+            <div class="mc-seg" role="group" aria-label="กรองตลาดของ Sector">
+              <button type="button" class="mc-btn active" data-sec-market="All">US + TH</button>
+              <button type="button" class="mc-btn" data-sec-market="US">US</button>
+              <button type="button" class="mc-btn" data-sec-market="Thai">TH</button>
+            </div>
+            <select id="sector-sort" class="rg-sec-select" aria-label="เรียงหมวดอุตสาหกรรม">
+              <option value="rs20">เรียงตาม RS20 สูงสุด</option>
+              <option value="change">เรียงตามเปลี่ยนแปลงล่าสุด</option>
+              <option value="ema50">เรียงตาม % ยืนเหนือ EMA50</option>
+              <option value="rsi">เรียงตาม Avg RSI</option>
+            </select>
+          </div>
+        </div>
+        <div id="sector-heatmap-grid" class="rg-sec-grid"></div>
+      </section>
+
+      <section class="rg-two-col" aria-label="สินทรัพย์เด่นในสภาวะตลาดปัจจุบัน">
+        <div class="rg-panel">
+          <div class="rg-panel-head">
+            <h3>⚡ ผู้นำโมเมนตัม (Top Momentum / RS20)</h3>
+            <small>คลิกเพื่อเปิดกราฟเชิงลึก</small>
+          </div>
+          <div id="top-momentum-list" class="rg-opp-list"></div>
+        </div>
+        <div class="rg-panel">
+          <div class="rg-panel-head">
+            <h3>🌱 โอกาสสะสมเด่น (Top Deep Value / DCA)</h3>
+            <small>คลิกเพื่อเปิดกราฟเชิงลึก</small>
+          </div>
+          <div id="top-dca-list" class="rg-opp-list"></div>
+        </div>
+      </section>
+
+      <footer>MarketScope · Market Regime &amp; Breadth <span>ข้อมูลเพื่อประกอบการศึกษาเท่านั้น · ไม่ใช่คำแนะนำการลงทุน</span></footer>
+    </main>
+  </div>
+
+  <nav class="mobile-tab-bar" aria-label="เมนูหลักมือถือ">
+    <a class="mobile-tab" href="index.html"><span>▦</span><small>ภาพรวม</small></a>
+    <a class="mobile-tab active" href="regime.html" aria-current="page"><span>◰</span><small>Regime</small></a>
+    <a class="mobile-tab" href="watchlist.html"><span>★</span><small>Watchlist</small></a>
+    <a class="mobile-tab" href="portfolio.html"><span>◔</span><small>พอร์ต</small></a>
+    <a class="mobile-tab" href="calendar.html"><span>📅</span><small>ปฏิทิน</small></a>
+  </nav>
+
+  <script src="regime.js?v=regime-v1"></script>
+</body>
+</html>
