@@ -392,23 +392,179 @@ dialog.detail-dialog {
   text-decoration: underline;
 }
 
-/* Mobile Tab Bar — Frosted Glass (Unified 6 Tabs across all pages) */
+/* Mobile Tab Bar — Frosted Glass (Ergonomic 5 Large Touch Targets + Bottom Sheet) */
 .mobile-tab-bar {
-  background: rgba(8, 13, 22, 0.9) !important;
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: rgba(8, 13, 22, 0.94) !important;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
   border-top: 1px solid var(--line-strong) !important;
-  grid-template-columns: repeat(6, 1fr) !important;
+  grid-template-columns: repeat(5, 1fr) !important;
+  gap: 4px;
+  padding: 8px 8px calc(14px + env(safe-area-inset-bottom)) !important;
+  box-shadow: 0 -10px 28px rgba(0, 0, 0, 0.45);
 }
 
 .mobile-tab {
-  font-size: 10px !important;
-  gap: 2px !important;
-  padding: 4px 2px !important;
+  min-height: 54px;
+  justify-content: center;
+  border-radius: 12px;
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  gap: 4px !important;
+  padding: 6px 4px !important;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  color: #9fb0c4 !important;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.15s ease, color 0.15s ease, transform 0.1s ease;
+}
+
+.mobile-tab:active {
+  transform: scale(0.95);
+  background: rgba(148, 163, 184, 0.14);
 }
 
 .mobile-tab span {
-  font-size: 16px !important;
+  font-size: 21px !important;
+  line-height: 1 !important;
+}
+
+.mobile-tab small {
+  font-size: 11px !important;
+  line-height: 1.15;
+}
+
+.mobile-tab.active {
+  background: rgba(168, 240, 95, 0.14) !important;
+  color: var(--lime) !important;
+  font-weight: 700 !important;
+}
+
+/* Mobile Slide-Up Bottom Sheet Menu */
+.ms-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(3, 7, 14, 0.68);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.ms-sheet-backdrop[hidden] {
+  display: none;
+}
+
+.ms-sheet {
+  width: 100%;
+  max-width: 520px;
+  background: linear-gradient(180deg, #111a29, #0a101a);
+  border-top: 1px solid var(--line-strong);
+  border-radius: 22px 22px 0 0;
+  padding: 10px 16px calc(22px + env(safe-area-inset-bottom));
+  box-shadow: 0 -20px 60px rgba(0, 0, 0, 0.65);
+  animation: msSheetUp 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes msSheetUp {
+  from { transform: translateY(40px); opacity: 0.4; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+.ms-sheet-handle {
+  width: 40px;
+  height: 4px;
+  border-radius: 99px;
+  background: rgba(148, 163, 184, 0.35);
+  margin: 0 auto 12px;
+}
+
+.ms-sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.ms-sheet-head b {
+  font-size: 15px;
+  color: #f8fafc;
+}
+
+.ms-sheet-close {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(148, 163, 184, 0.1);
+  color: #e2e8f0;
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.ms-sheet-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.ms-sheet-card {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 64px;
+  padding: 12px 13px;
+  border-radius: 14px;
+  background: rgba(15, 23, 36, 0.9);
+  border: 1px solid var(--line);
+  text-decoration: none;
+  color: #eef3f8;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.ms-sheet-card:active {
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.ms-sheet-card.active {
+  border-color: rgba(168, 240, 95, 0.5);
+  background: rgba(168, 240, 95, 0.12);
+}
+
+.ms-sheet-card.active b {
+  color: var(--lime);
+}
+
+.ms-sheet-card b {
+  display: block;
+  font-size: 13.5px;
+  line-height: 1.25;
+}
+
+.ms-sheet-card small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+  line-height: 1.25;
+}
+
+.ms-sheet-ico {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: grid;
+  place-items: center;
+  background: rgba(148, 163, 184, 0.1);
+  font-size: 19px;
+  flex-shrink: 0;
+}
+
+.ms-sheet-wide {
+  grid-column: 1 / -1;
 }
 
 @media (max-width: 1180px) {
@@ -425,6 +581,9 @@ dialog.detail-dialog {
 }
 
 @media (max-width: 720px) {
+  body {
+    padding-bottom: 94px !important;
+  }
   .topbar {
     margin: 0 -15px;
     padding: 0 15px;
