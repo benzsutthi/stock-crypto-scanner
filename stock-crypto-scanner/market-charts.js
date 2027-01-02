@@ -974,6 +974,249 @@
     return { redraw: draw, destroy() { if (ro) ro.disconnect(); } };
   }
 
+  function mountEquityCurveChart(container, options = {}) {
+    if (!container || typeof document === 'undefined') return null;
+    const pts = (Array.isArray(options.points) ? options.points : [])
+      .map((p) => ({
+        date: String(p?.date || ''),
+        value: Number(p?.value),
+        cost: Number.isFinite(Number(p?.cost)) && Number(p?.cost) > 0 ? Number(p.cost) : null,
+      }))
+      .filter((p) => p.date && Number.isFinite(p.value) && p.value > 0);
+
+    if (pts.length < 2) {
+      container.innerHTML = '<div class="mc-empty">สะสมข้อมูลอย่างน้อย 2 วันเพื่อแสดงกราฟ Equity Curve (หรือซิงก์พอร์ตเพื่อสร้างกราฟจำลองย้อนหลัง 60 วันอัตโนมัติ)</div>';
+      return null;
+    }
+
+    const currency = options.currency || 'THB';
+    const height = Number(options.height) || 240;
+    const caption = options.caption || '';
+    let showCost = options.showCost !== false && pts.some((p) => p.cost !== null);
+    let hoverIdx = -1;
+
+    // Precompute running peak & drawdown
+    let peak = pts[0].value;
+    const enriched = pts.map((p) => {
+      if (p.value > peak) peak = p.value;
+      const ddPct = peak > 0 ? ((p.value - peak) / peak) * 100 : 0;
+      return { ...p, ddPct };
+    });
+    const maxDrawdown = Math.min(0, ...enriched.map((p) => p.ddPct));
+
+    container.innerHTML = `
+      <div class="mc-wrap">
+        <div class="mc-topbar">
+          <div class="mc-hud" data-eq-hud></div>
+          <div class="mc-controls">
+            ${pts.some((p) => p.cost !== null) ? `<button type="button" class="mc-chip ema50${showCost ? ' active' : ''}" data-eq-cost>เส้นต้นทุน</button>` : ''}
+            <span class="mc-hud-ind" style="color:#fb7185">Max DD ${maxDrawdown.toFixed(1)}%</span>
+          </div>
+        </div>
+        <div class="mc-canvas-box" style="height:${height}px">
+          <canvas class="mc-canvas"></canvas>
+        </div>
+        <div class="mc-foot">
+          <span>${caption || `${enriched.length} วัน (${enriched[0].date} – ${enriched[enriched.length - 1].date})`}</span>
+          <span>ชี้หรือแตะบนกราฟเพื่อดูมูลค่าพอร์ตและกำไร/ขาดทุนรายวัน</span>
+        </div>
+      </div>`;
+
+    const box = container.querySelector('.mc-canvas-box');
+    const canvas = container.querySelector('.mc-canvas');
+    const hud = container.querySelector('[data-eq-hud]');
+
+    function updateHud(idx) {
+      const i = idx >= 0 && idx < enriched.length ? idx : enriched.length - 1;
+      const pt = enriched[i];
+      const first = enriched[0];
+      const periodPct = first.value > 0 ? ((pt.value - first.value) / first.value) * 100 : 0;
+      const pnlVal = pt.cost !== null ? pt.value - pt.cost : null;
+      const pnlPct = pt.cost !== null && pt.cost > 0 ? (pnlVal / pt.cost) * 100 : null;
+      const tone = (pnlPct !== null ? pnlPct : periodPct) >= 0 ? 'up' : 'down';
+      hud.innerHTML = `
+        <span class="mc-hud-date">${pt.date}</span>
+        <b class="mc-hud-price">${formatPrice(pt.value, currency)}</b>
+        ${pnlVal !== null
+          ? `<span class="mc-hud-chg ${tone}">${pnlVal >= 0 ? '+' : '-'}${formatPrice(Math.abs(pnlVal), currency)} (${formatSignedPct(pnlPct)})</span>`
+          : `<span class="mc-hud-chg ${tone}">ช่วงกราฟ ${formatSignedPct(periodPct)}</span>`}
+        ${showCost && pt.cost !== null ? `<span class="mc-hud-ind ema50">ทุน ${formatPrice(pt.cost, currency)}</span>` : ''}
+      `;
+    }
+
+    function draw() {
+      const rect = box.getBoundingClientRect();
+      const width = rect.width || container.clientWidth || 640;
+      const { ctx, w, h } = setupCanvasDpr(canvas, width, height);
+
+      const padL = 12;
+      const padR = 72;
+      const padT = 14;
+      const padB = 26;
+      const plotW = Math.max(40, w - padL - padR);
+      const plotH = Math.max(40, h - padT - padB);
+
+      const vals = enriched.map((p) => p.value);
+      if (showCost) {
+        for (const p of enriched) if (p.cost !== null) vals.push(p.cost);
+      }
+      let minV = Math.min(...vals);
+      let maxV = Math.max(...vals);
+      const padV = (maxV - minV) * 0.1 || Math.abs(maxV) * 0.02 || 1;
+      minV = Math.max(0, minV - padV);
+      maxV += padV;
+
+      const xFor = (i) => padL + (i / (enriched.length - 1)) * plotW;
+      const yFor = (v) => padT + ((maxV - v) / (maxV - minV)) * plotH;
+
+      ctx.clearRect(0, 0, w, h);
+
+      // Grid & Right Y-axis
+      const ticks = niceTicks(minV, maxV, 5);
+      ctx.font = '600 10px "JetBrains Mono", Manrope, monospace';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      for (const t of ticks) {
+        const y = Math.round(yFor(t)) + 0.5;
+        if (y < padT - 4 || y > padT + plotH + 4) continue;
+        ctx.strokeStyle = COLORS.grid;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(padL + plotW, y);
+        ctx.stroke();
+        ctx.fillStyle = COLORS.axisText;
+        ctx.fillText(formatAxisPrice(t), padL + plotW + 8, y);
+      }
+
+      // X-axis dates
+      const xTickCount = Math.min(5, Math.max(2, Math.floor(plotW / 120)));
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      for (let k = 0; k < xTickCount; k++) {
+        const idx = Math.round((k / (xTickCount - 1)) * (enriched.length - 1));
+        const x = xFor(idx);
+        ctx.fillStyle = COLORS.axisText;
+        ctx.fillText(formatShortDate(enriched[idx].date), Math.max(padL + 20, Math.min(padL + plotW - 20, x)), padT + plotH + 7);
+      }
+
+      const last = enriched[enriched.length - 1];
+      const isUp = last.value >= enriched[0].value;
+      const stroke = isUp ? COLORS.up : COLORS.down;
+
+      // Value area fill
+      const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+      grad.addColorStop(0, isUp ? COLORS.upFillTop : COLORS.downFillTop);
+      grad.addColorStop(1, isUp ? COLORS.upFillBot : COLORS.downFillBot);
+
+      ctx.beginPath();
+      ctx.moveTo(xFor(0), yFor(enriched[0].value));
+      for (let i = 1; i < enriched.length; i++) ctx.lineTo(xFor(i), yFor(enriched[i].value));
+      ctx.lineTo(xFor(enriched.length - 1), padT + plotH);
+      ctx.lineTo(xFor(0), padT + plotH);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Value line
+      ctx.beginPath();
+      ctx.moveTo(xFor(0), yFor(enriched[0].value));
+      for (let i = 1; i < enriched.length; i++) ctx.lineTo(xFor(i), yFor(enriched[i].value));
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 2.3;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.stroke();
+
+      // Optional dashed Cost line
+      if (showCost) {
+        ctx.save();
+        ctx.setLineDash([5, 4]);
+        ctx.strokeStyle = COLORS.ema50;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        let started = false;
+        for (let i = 0; i < enriched.length; i++) {
+          if (enriched[i].cost === null) continue;
+          const x = xFor(i);
+          const y = yFor(enriched[i].cost);
+          if (!started) { ctx.moveTo(x, y); started = true; }
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Live value pill on Y-axis
+      const ly = yFor(last.value);
+      const pillW = padR - 6;
+      drawRoundedRect(ctx, padL + plotW + 3, ly - 9.5, pillW, 19, 4);
+      ctx.fillStyle = stroke;
+      ctx.fill();
+      ctx.fillStyle = '#071018';
+      ctx.font = '700 10px "JetBrains Mono", Manrope, monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(formatAxisPrice(last.value), padL + plotW + 3 + pillW / 2, ly + 0.5);
+
+      // Crosshair
+      if (hoverIdx >= 0 && hoverIdx < enriched.length) {
+        const hp = enriched[hoverIdx];
+        const hx = xFor(hoverIdx);
+        const hy = yFor(hp.value);
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = COLORS.crosshair;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(Math.round(hx) + 0.5, padT);
+        ctx.lineTo(Math.round(hx) + 0.5, padT + plotH);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.beginPath();
+        ctx.arc(hx, hy, 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = stroke;
+        ctx.stroke();
+      }
+
+      updateHud(hoverIdx);
+    }
+
+    const handleMove = (clientX) => {
+      const rect = canvas.getBoundingClientRect();
+      const plotW = Math.max(40, rect.width - 84);
+      const rel = Math.max(0, Math.min(1, (clientX - rect.left - 12) / plotW));
+      const idx = Math.round(rel * (enriched.length - 1));
+      if (idx !== hoverIdx) {
+        hoverIdx = idx;
+        draw();
+      }
+    };
+    canvas.addEventListener('mousemove', (e) => handleMove(e.clientX));
+    canvas.addEventListener('mouseleave', () => { hoverIdx = -1; draw(); });
+    canvas.addEventListener('touchmove', (e) => { if (e.touches[0]) handleMove(e.touches[0].clientX); }, { passive: true });
+    canvas.addEventListener('touchend', () => { hoverIdx = -1; draw(); });
+
+    const costBtn = container.querySelector('[data-eq-cost]');
+    costBtn?.addEventListener('click', () => {
+      showCost = !showCost;
+      costBtn.classList.toggle('active', showCost);
+      draw();
+    });
+
+    let ro = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => draw());
+      ro.observe(box);
+    }
+    draw();
+    return { redraw: draw, destroy() { if (ro) ro.disconnect(); } };
+  }
+
   return {
     computeEmaSeries,
     synthesizeCandles,
@@ -984,5 +1227,6 @@
     mountPriceChart,
     mountPulseChart,
     mountEtfFlowChart,
+    mountEquityCurveChart,
   };
 });

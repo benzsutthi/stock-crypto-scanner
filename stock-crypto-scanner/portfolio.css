@@ -778,3 +778,78 @@
   }
 }
 
+
+/* Portfolio Intelligence Alerts & Equity Curve */
+.port-intel-grid {
+  display: grid;
+  grid-template-columns: 1fr 1.35fr;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.port-intel-card {
+  padding: 18px 20px;
+  background: linear-gradient(180deg, rgba(17, 25, 39, 0.94), rgba(12, 18, 29, 0.96));
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 12px 30px rgba(2, 6, 14, 0.4);
+}
+
+.port-alerts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 295px;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.port-alert-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(7, 11, 18, 0.65);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line);
+  text-decoration: none;
+  color: #e2e8f0;
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.port-alert-item:hover {
+  background: rgba(15, 23, 36, 0.95);
+  transform: translateX(2px);
+}
+
+.port-alert-item.stop { border-left-color: #fb7185; }
+.port-alert-item.conc { border-left-color: #f59e0b; }
+.port-alert-item.breakout { border-left-color: #a8f05f; }
+.port-alert-item.dca { border-left-color: #38bdf8; }
+
+.port-alert-item b {
+  display: block;
+  font-size: 12.5px;
+  color: #f8fafc;
+}
+
+.port-alert-item small {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.port-alert-arrow {
+  color: var(--muted);
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 1020px) {
+  .port-intel-grid {
+    grid-template-columns: 1fr;
+  }
+}

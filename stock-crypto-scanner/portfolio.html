@@ -11,7 +11,8 @@
   <link rel="stylesheet" href="style.css?v=ui-v1">
   <link rel="stylesheet" href="screener.css?v=ui-v4">
   <link rel="stylesheet" href="brand.css?v=ui-v1">
-  <link rel="stylesheet" href="portfolio.css?v=ui-v4">
+  <link rel="stylesheet" href="portfolio.css?v=ui-v5">
+  <link rel="stylesheet" href="market-charts.css?v=charts-v1">
   <link rel="stylesheet" href="ui-upgrade.css?v=ui-pro-v3">
   <link rel="icon" type="image/png" href="favicon.png">
 </head>
@@ -136,6 +137,29 @@
           </div>
         </section>
 
+        <section class="port-intel-grid" aria-label="Portfolio Intelligence และกราฟการเติบโตของพอร์ต">
+          <div class="port-intel-card">
+            <div class="allocation-header">
+              <h2>🔔 สัญญาณเฉพาะพอร์ตคุณ</h2>
+              <span id="port-alerts-count" class="allocation-note">กำลังวิเคราะห์...</span>
+            </div>
+            <div id="port-alerts-list" class="port-alerts-list">
+              <p class="signal-empty">กำลังจับคู่สินทรัพย์ในพอร์ตกับสัญญาณตลาด...</p>
+            </div>
+          </div>
+
+          <div class="port-intel-card">
+            <div class="allocation-header">
+              <h2>📈 กราฟการเติบโตพอร์ต (Equity Curve)</h2>
+              <div class="mc-seg" role="group" aria-label="โหมดกราฟพอร์ต">
+                <button type="button" class="mc-btn active" data-eq-mode="sim">ย้อนหลัง 60 วัน</button>
+                <button type="button" class="mc-btn" data-eq-mode="daily">บันทึกรายวัน</button>
+              </div>
+            </div>
+            <div id="port-equity-chart"></div>
+          </div>
+        </section>
+
         <section class="allocation-card group-allocation-card" aria-label="สัดส่วนสินทรัพย์แยกตามกลุ่ม">
           <div class="allocation-header">
             <h2>สัดส่วนตามกลุ่มสินทรัพย์ (Crypto · US Stock · TH Stock)</h2>
@@ -232,6 +256,7 @@
     <a class="mobile-tab" href="average-cost.html"><span>∑</span><small>ต้นทุน</small></a>
   </nav>
   <script src="nav.js?v=nav-v2"></script>
-  <script src="portfolio.js?v=portfolio-v13"></script>
+  <script src="market-charts.js?v=charts-v1"></script>
+  <script src="portfolio.js?v=portfolio-v14"></script>
 </body>
 </html>

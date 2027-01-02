@@ -225,7 +225,12 @@ def parse_portfolio_csv(
     }
 
 
-def build_portfolio_flex(summary: dict, now: datetime | None = None) -> dict:
+def build_portfolio_flex(
+    summary: dict,
+    now: datetime | None = None,
+    daily_delta: dict | None = None,
+    alerts: list[dict] | None = None,
+) -> dict:
     local = (now or datetime.now(timezone.utc)).astimezone(BANGKOK)
     date_str = local.strftime('%d/%m/%Y · %H:%M น.')
     total_val = summary['total_value_thb']
@@ -292,6 +297,72 @@ def build_portfolio_flex(summary: dict, now: datetime | None = None) -> dict:
             'margin': 'sm',
         })
 
+    summary_box_contents = [
+        {'type': 'text', 'text': 'มูลค่าพอร์ตปัจจุบัน', 'size': 'xs', 'color': '#9CA3AF'},
+        {'type': 'text', 'text': f"฿{total_val:,.2f}", 'size': 'xl', 'weight': 'bold', 'color': '#FFFFFF', 'margin': 'xs'},
+        {
+            'type': 'box',
+            'layout': 'horizontal',
+            'margin': 'sm',
+            'contents': [
+                {'type': 'text', 'text': f"ทุน ฿{total_cost:,.0f}", 'size': 'xs', 'color': '#9CA3AF', 'flex': 2},
+                {'type': 'text', 'text': f"{pnl_sign}฿{abs(total_pnl):,.0f} ({pnl_sign}{abs(total_pct):.1f}%)", 'size': 'xs', 'weight': 'bold', 'color': pnl_color, 'align': 'end', 'flex': 3, 'adjustMode': 'shrink-to-fit'},
+            ],
+        },
+    ]
+    if daily_delta and daily_delta.get('delta_thb') is not None:
+        d_val = float(daily_delta['delta_thb'])
+        d_pct = float(daily_delta.get('delta_pct') or 0.0)
+        d_sign = '+' if d_val >= 0 else '-'
+        d_col = '#00E676' if d_val >= 0 else '#FF5252'
+        summary_box_contents.append({
+            'type': 'box',
+            'layout': 'horizontal',
+            'margin': 'xs',
+            'contents': [
+                {'type': 'text', 'text': 'เทียบวันก่อน', 'size': 'xxs', 'color': '#9CA3AF', 'flex': 2},
+                {'type': 'text', 'text': f"{d_sign}฿{abs(d_val):,.0f} ({d_sign}{abs(d_pct):.2f}%)", 'size': 'xxs', 'weight': 'bold', 'color': d_col, 'align': 'end', 'flex': 3},
+            ],
+        })
+
+    body_contents = [
+        {
+            'type': 'box',
+            'layout': 'vertical',
+            'backgroundColor': '#1F2937',
+            'cornerRadius': '10px',
+            'paddingAll': '14px',
+            'contents': summary_box_contents,
+        },
+        {'type': 'text', 'text': 'สัดส่วนสินทรัพย์ (Top 10)', 'size': 'xs', 'weight': 'bold', 'color': '#9CA3AF', 'margin': 'lg'},
+        *rows,
+    ]
+
+    if alerts:
+        alert_rows = [
+            {
+                'type': 'text',
+                'text': a['text'],
+                'size': 'xs',
+                'color': a.get('color', '#E5E7EB'),
+                'wrap': True,
+                'margin': 'xs',
+            }
+            for a in alerts[:4]
+        ]
+        body_contents.append({
+            'type': 'box',
+            'layout': 'vertical',
+            'backgroundColor': '#172130',
+            'cornerRadius': '10px',
+            'paddingAll': '12px',
+            'margin': 'lg',
+            'contents': [
+                {'type': 'text', 'text': '🔔 สัญญาณเฉพาะพอร์ตคุณ', 'size': 'xs', 'weight': 'bold', 'color': '#A8F05F'},
+                *alert_rows,
+            ],
+        })
+
     bubble = {
         'type': 'bubble',
         'size': 'mega',
@@ -314,30 +385,7 @@ def build_portfolio_flex(summary: dict, now: datetime | None = None) -> dict:
             'type': 'box',
             'layout': 'vertical',
             'paddingAll': '16px',
-            'contents': [
-                {
-                    'type': 'box',
-                    'layout': 'vertical',
-                    'backgroundColor': '#1F2937',
-                    'cornerRadius': '10px',
-                    'paddingAll': '14px',
-                    'contents': [
-                        {'type': 'text', 'text': 'มูลค่าพอร์ตปัจจุบัน', 'size': 'xs', 'color': '#9CA3AF'},
-                        {'type': 'text', 'text': f"฿{total_val:,.2f}", 'size': 'xl', 'weight': 'bold', 'color': '#FFFFFF', 'margin': 'xs'},
-                        {
-                            'type': 'box',
-                            'layout': 'horizontal',
-                            'margin': 'sm',
-                            'contents': [
-                                {'type': 'text', 'text': f"ทุน ฿{total_cost:,.0f}", 'size': 'xs', 'color': '#9CA3AF', 'flex': 2},
-                                {'type': 'text', 'text': f"{pnl_sign}฿{abs(total_pnl):,.0f} ({pnl_sign}{abs(total_pct):.1f}%)", 'size': 'xs', 'weight': 'bold', 'color': pnl_color, 'align': 'end', 'flex': 3, 'adjustMode': 'shrink-to-fit'},
-                            ],
-                        },
-                    ],
-                },
-                {'type': 'text', 'text': 'สัดส่วนสินทรัพย์ (Top 10)', 'size': 'xs', 'weight': 'bold', 'color': '#9CA3AF', 'margin': 'lg'},
-                *rows,
-            ],
+            'contents': body_contents,
         },
         'footer': {
             'type': 'box',
@@ -580,6 +628,134 @@ def fetch_complete_portfolio(
     return summary
 
 
+def record_portfolio_history(history_path: Path, report_date: str, summary: dict, persist: bool = True) -> dict | None:
+    """Append/update today's portfolio total in history.json and return 1D delta vs the previous recorded day."""
+    records = []
+    if history_path.exists():
+        try:
+            loaded = json.loads(history_path.read_text(encoding='utf-8'))
+            if isinstance(loaded, list):
+                records = [r for r in loaded if isinstance(r, dict) and r.get('date')]
+        except (OSError, ValueError, TypeError):
+            records = []
+
+    prev_candidates = [r for r in records if str(r.get('date')) < report_date and (r.get('total_value_thb') or 0) > 0]
+    prev_candidates.sort(key=lambda r: str(r.get('date')))
+    delta = None
+    if prev_candidates:
+        prev = prev_candidates[-1]
+        prev_val = float(prev['total_value_thb'])
+        curr_val = float(summary['total_value_thb'])
+        diff = curr_val - prev_val
+        diff_pct = (diff / prev_val * 100.0) if prev_val > 0 else 0.0
+        delta = {'prev_date': prev['date'], 'delta_thb': diff, 'delta_pct': diff_pct}
+
+    if persist:
+        entry = {
+            'date': report_date,
+            'total_value_thb': round(float(summary['total_value_thb']), 2),
+            'total_cost_thb': round(float(summary['total_cost_thb']), 2),
+            'total_pnl_thb': round(float(summary['total_pnl_thb']), 2),
+            'total_pnl_pct': round(float(summary['total_pnl_pct']), 2),
+        }
+        records = [r for r in records if r.get('date') != report_date]
+        records.append(entry)
+        records.sort(key=lambda r: str(r.get('date')))
+        records = records[-365:]
+        history_path.parent.mkdir(parents=True, exist_ok=True)
+        history_path.write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding='utf-8')
+
+    return delta
+
+
+def fetch_market_signals(site: str = SITE, get_fn=None, timeout: int = 12) -> dict[str, dict]:
+    """Fetch MarketScope stocks.json and crypto.json to evaluate technical alerts for portfolio holdings."""
+    getter = get_fn or requests.get
+    signal_map: dict[str, dict] = {}
+    for fname in ('stocks.json', 'crypto.json'):
+        try:
+            resp = getter(f'{site}/data/{fname}', timeout=timeout)
+            if resp.status_code != 200:
+                continue
+            payload = resp.json()
+            for row in payload.get('assets') or []:
+                sym = str(row.get('symbol') or '').strip().upper()
+                if sym:
+                    signal_map[sym] = row
+        except Exception:
+            continue
+    return signal_map
+
+
+def evaluate_portfolio_alerts(summary: dict, market_signals: dict[str, dict]) -> list[dict]:
+    """Generate prioritized, actionable alerts specifically for holdings in the user's portfolio."""
+    alerts: list[dict] = []
+    seen_keys: set[tuple[str, str]] = set()
+
+    for it in summary.get('items') or []:
+        raw_sym = str(it.get('symbol') or '').strip().upper()
+        norm_sym = raw_sym[:-3] if raw_sym.endswith('THB') and len(raw_sym) > 3 else raw_sym
+        alloc_pct = float(it.get('alloc_pct') or 0.0)
+        sig = market_signals.get(raw_sym) or market_signals.get(norm_sym)
+
+        if sig:
+            price = sig.get('price')
+            stop = sig.get('suggestedStop')
+            if price and stop and float(price) > 0 and float(stop) > 0 and float(price) < float(stop):
+                key = ('stop', raw_sym)
+                if key not in seen_keys:
+                    seen_keys.add(key)
+                    alerts.append({
+                        'priority': 1,
+                        'kind': 'stop_breach',
+                        'symbol': raw_sym,
+                        'color': '#FF5252',
+                        'text': f"🚨 {raw_sym} หลุดแนว ATR Stop ({float(price):,.2f} < {float(stop):,.2f})",
+                    })
+
+            score = sig.get('score') or 0
+            if sig.get('earlyCycle') or float(score) >= 65:
+                key = ('breakout', raw_sym)
+                if key not in seen_keys:
+                    seen_keys.add(key)
+                    alerts.append({
+                        'priority': 3,
+                        'kind': 'breakout',
+                        'symbol': raw_sym,
+                        'color': '#A8F05F',
+                        'text': f"⚡ {raw_sym} สัญญาณ Breakout/ต้นรอบ (Score {int(round(float(score)))})",
+                    })
+
+            dca_zone = sig.get('accumulationZone')
+            dca_score = sig.get('accumulationScore') or 0
+            if dca_zone == 'deep-value' and float(dca_score) >= 75:
+                key = ('dca', raw_sym)
+                if key not in seen_keys:
+                    seen_keys.add(key)
+                    alerts.append({
+                        'priority': 4,
+                        'kind': 'deep_value',
+                        'symbol': raw_sym,
+                        'color': '#38BDF8',
+                        'text': f"🌱 {raw_sym} เข้าโซน DCA เข้มข้น (Score {int(round(float(dca_score)))})",
+                    })
+
+        if alloc_pct >= 25.0:
+            key = ('conc', raw_sym)
+            if key not in seen_keys:
+                seen_keys.add(key)
+                alerts.append({
+                    'priority': 2,
+                    'kind': 'concentration',
+                    'symbol': raw_sym,
+                    'color': '#F59E0B',
+                    'text': f"⚖️ {raw_sym} สัดส่วนกระจุกตัวสูง {alloc_pct:.1f}% (>25%)",
+                })
+
+    alerts.sort(key=lambda a: (a['priority'], a['symbol']))
+    return alerts
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--dry-run', action='store_true')
@@ -616,7 +792,15 @@ def main():
     csv_url = parse_sheet_csv_url(sheet_url)
     summary = fetch_complete_portfolio(csv_url, timeout=30)
     print(f"Fetched {len(summary['items'])} holdings from Google Sheets (USD/THB ~{summary['usd_thb']}).")
-    flex_msg = build_portfolio_flex(summary, now=now)
+
+    history_path = args.state.parent / 'history.json'
+    daily_delta = record_portfolio_history(history_path, report_date, summary, persist=not dry)
+    market_signals = fetch_market_signals(site=SITE)
+    alerts = evaluate_portfolio_alerts(summary, market_signals)
+    if alerts:
+        print(f"Portfolio intelligence alerts ({len(alerts)}): " + '; '.join(a['text'] for a in alerts[:4]))
+
+    flex_msg = build_portfolio_flex(summary, now=now, daily_delta=daily_delta, alerts=alerts)
 
     if dry:
         print(json.dumps(flex_msg, ensure_ascii=False, indent=2))

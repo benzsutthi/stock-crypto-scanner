@@ -489,6 +489,167 @@ function calculateRebalancePlan(portfolioResult, options = {}) {
   };
 }
 
+function evaluateWebPortfolioAlerts(portfolioResult, assetSignalMap = {}) {
+  const items = portfolioResult?.items || [];
+  const alerts = [];
+  const seen = new Set();
+
+  for (const item of items) {
+    const rawSym = String(item.symbol || '').trim().toUpperCase();
+    const normSym = item.market === 'Crypto' && rawSym.endsWith('THB') && rawSym.length > 3
+      ? rawSym.slice(0, -3)
+      : rawSym;
+    const wlHref = `watchlist.html?asset=${encodeURIComponent(`${item.market}:${normSym}`)}`;
+    const sig = assetSignalMap[`${item.market}:${normSym}`]
+      || assetSignalMap[`${item.market}:${rawSym}`]
+      || assetSignalMap[normSym]
+      || assetSignalMap[rawSym]
+      || null;
+
+    if (sig) {
+      const price = Number(sig.price);
+      const stop = Number(sig.suggestedStop);
+      if (Number.isFinite(price) && price > 0 && Number.isFinite(stop) && stop > 0 && price < stop) {
+        const key = `stop:${rawSym}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          alerts.push({
+            priority: 1,
+            tone: 'stop',
+            symbol: rawSym,
+            wlHref,
+            title: `🚨 ${rawSym} หลุดแนว ATR Stop`,
+            detail: `ราคาตลาด ${price.toFixed(2)} < Stop ${stop.toFixed(2)} · ควรทบทวนความเสี่ยง`,
+          });
+        }
+      }
+
+      const score = Number(sig.score) || 0;
+      if (sig.earlyCycle || score >= 65) {
+        const key = `brk:${rawSym}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          alerts.push({
+            priority: 3,
+            tone: 'breakout',
+            symbol: rawSym,
+            wlHref,
+            title: `⚡ ${rawSym} สัญญาณ Breakout / ต้นรอบ`,
+            detail: `Momentum Score ${Math.round(score)}${sig.earlyCycle ? ' · Early Cycle' : ''}`,
+          });
+        }
+      }
+
+      const dcaScore = Number(sig.accumulationScore) || 0;
+      if (sig.accumulationZone === 'deep-value' && dcaScore >= 75) {
+        const key = `dca:${rawSym}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          const mm = Number.isFinite(Number(sig.mayerMultiple)) ? ` · Mayer ${Number(sig.mayerMultiple).toFixed(2)}×` : '';
+          alerts.push({
+            priority: 4,
+            tone: 'dca',
+            symbol: rawSym,
+            wlHref,
+            title: `🌱 ${rawSym} เข้าโซน DCA เข้มข้น`,
+            detail: `DCA Score ${Math.round(dcaScore)}${mm} · เหมาะทยอยสะสม`,
+          });
+        }
+      }
+    }
+
+    if (Number(item.allocationPct) >= 25) {
+      const key = `conc:${rawSym}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        alerts.push({
+          priority: 2,
+          tone: 'conc',
+          symbol: rawSym,
+          wlHref,
+          title: `⚖️ ${rawSym} กระจุกตัวสูง (${item.allocationPct.toFixed(1)}%)`,
+          detail: 'น้ำหนักเกิน 25% ของพอร์ต · พิจารณา Rebalance ลดความเสี่ยง',
+        });
+      }
+    }
+  }
+
+  return alerts.sort((a, b) => a.priority - b.priority || a.symbol.localeCompare(b.symbol));
+}
+
+function buildSimulatedEquityCurve(portfolioResult, assetSignalMap = {}, maxDays = 60) {
+  const items = portfolioResult?.items || [];
+  if (!items.length || !(portfolioResult?.totalValueBase > 0)) return [];
+
+  const dateSet = new Set();
+  const itemSeries = items.map((item) => {
+    const rawSym = String(item.symbol || '').trim().toUpperCase();
+    const normSym = item.market === 'Crypto' && rawSym.endsWith('THB') && rawSym.length > 3
+      ? rawSym.slice(0, -3)
+      : rawSym;
+    const sig = assetSignalMap[`${item.market}:${normSym}`]
+      || assetSignalMap[`${item.market}:${rawSym}`]
+      || assetSignalMap[normSym]
+      || assetSignalMap[rawSym]
+      || null;
+    const hist = Array.isArray(sig?.returnHistory)
+      ? sig.returnHistory.filter((p) => p?.date && Number.isFinite(Number(p.close)) && Number(p.close) > 0)
+      : [];
+    const byDate = new Map();
+    for (const pt of hist) {
+      byDate.set(pt.date, Number(pt.close));
+      dateSet.add(pt.date);
+    }
+    const lastClose = hist.length ? Number(hist[hist.length - 1].close) : null;
+    return { item, byDate, lastClose };
+  });
+
+  const sortedDates = [...dateSet].sort().slice(-maxDays);
+  if (sortedDates.length < 2) return [];
+
+  // Carry forward last known close for each asset across union of trading dates (US/TH/Crypto)
+  const lastSeen = new Array(itemSeries.length).fill(null);
+  const points = sortedDates.map((date) => {
+    let totalVal = 0;
+    for (let i = 0; i < itemSeries.length; i++) {
+      const { item, byDate, lastClose } = itemSeries[i];
+      if (byDate.has(date)) lastSeen[i] = byDate.get(date);
+      const refClose = lastSeen[i];
+      if (refClose && lastClose && lastClose > 0) {
+        totalVal += item.valueBase * (refClose / lastClose);
+      } else {
+        totalVal += item.valueBase;
+      }
+    }
+    return {
+      date,
+      value: Number(totalVal.toFixed(2)),
+      cost: Number((portfolioResult.totalCostBase || 0).toFixed(2)),
+    };
+  });
+
+  // Pin final point to exact live portfolio value
+  if (points.length) {
+    points[points.length - 1].value = Number(portfolioResult.totalValueBase.toFixed(2));
+  }
+  return points;
+}
+
+function recordDailyPortfolioHistory(existingHistory, dateStr, portfolioResult) {
+  const list = Array.isArray(existingHistory)
+    ? existingHistory.filter((r) => r && r.date && Number.isFinite(Number(r.value)) && Number(r.value) > 0)
+    : [];
+  if (!dateStr || !(portfolioResult?.totalValueBase > 0)) return list;
+  const filtered = list.filter((r) => r.date !== dateStr);
+  filtered.push({
+    date: dateStr,
+    value: Number(portfolioResult.totalValueBase.toFixed(2)),
+    cost: Number((portfolioResult.totalCostBase || 0).toFixed(2)),
+  });
+  filtered.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  return filtered.slice(-365);
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     calculatePortfolio,
@@ -498,6 +659,9 @@ if (typeof module !== 'undefined' && module.exports) {
     parseGoogleSheetUrl,
     parseCsvRows,
     parsePortfolioCsv,
+    evaluateWebPortfolioAlerts,
+    buildSimulatedEquityCurve,
+    recordDailyPortfolioHistory,
   };
 }
 
@@ -506,15 +670,19 @@ if (typeof document !== 'undefined') {
   const SETTINGS_KEY = 'ms-portfolio-settings';
   const SHEET_URL_KEY = 'ms-portfolio-gsheet-url';
   const SHEET_AUTO_KEY = 'ms-portfolio-gsheet-auto';
+  const HISTORY_KEY = 'ms-portfolio-history';
   const loadJson = (k, fallback) => { try { return JSON.parse(localStorage.getItem(k)) ?? fallback; } catch { return fallback; } };
   const saveJson = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 
   let holdings = loadJson(STORAGE_KEY, []);
   let settings = loadJson(SETTINGS_KEY, { baseCurrency: 'THB', usdThbRate: 34.5, weightBy: 'value', privacyMode: false });
   let sheetConfig = loadJson(SHEET_AUTO_KEY, { enabled: true, intervalMs: 300000 });
+  let portfolioHistory = loadJson(HISTORY_KEY, []);
   let priceMap = {};
+  let assetSignalMap = {};
   let liveFxLoaded = false;
   let activeGroupFilter = 'ALL';
+  let equityMode = 'sim';
 
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fmtMoney = (n, currency = 'THB') => {
@@ -676,7 +844,75 @@ if (typeof document !== 'undefined') {
     }).join('');
 
     renderDcaPlanner(result);
+    renderPortfolioIntelligence(result);
   }
+
+  function renderPortfolioIntelligence(result) {
+    const alertsHost = document.querySelector('#port-alerts-list');
+    const alertsCount = document.querySelector('#port-alerts-count');
+    const chartHost = document.querySelector('#port-equity-chart');
+
+    if (result.items.length && result.totalValueBase > 0 && settings.baseCurrency === 'THB') {
+      const todayBkk = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' }).format(new Date());
+      portfolioHistory = recordDailyPortfolioHistory(portfolioHistory, todayBkk, result);
+      saveJson(HISTORY_KEY, portfolioHistory);
+    }
+
+    if (alertsHost) {
+      if (!result.items.length) {
+        alertsHost.innerHTML = '<p class="signal-empty">ซิงก์พอร์ตจาก Google Sheets เพื่อวิเคราะห์สัญญาณเฉพาะพอร์ตของคุณ</p>';
+        if (alertsCount) alertsCount.textContent = '0 สัญญาณ';
+      } else {
+        const alerts = evaluateWebPortfolioAlerts(result, assetSignalMap);
+        if (alertsCount) alertsCount.textContent = `${alerts.length} สัญญาณสำคัญ`;
+        if (!alerts.length) {
+          alertsHost.innerHTML = '<p class="signal-empty">✅ สินทรัพย์ในพอร์ตอยู่ในภาวะปกติ ยังไม่มีสัญญาณเตือนเร่งด่วน</p>';
+        } else {
+          alertsHost.innerHTML = alerts.slice(0, 8).map((a) => `
+            <a class="port-alert-item ${esc(a.tone)}" href="${a.wlHref}">
+              <div><b>${esc(a.title)}</b><small>${esc(a.detail)}</small></div>
+              <span class="port-alert-arrow">↗</span>
+            </a>`).join('');
+        }
+      }
+    }
+
+    if (chartHost && window.MarketCharts && typeof window.MarketCharts.mountEquityCurveChart === 'function') {
+      if (settings.privacyMode) {
+        chartHost.innerHTML = '<div class="mc-empty">ปิดโหมดซ่อนยอดเงินเพื่อดูกราฟ Equity Curve</div>';
+        return;
+      }
+      if (!result.items.length) {
+        chartHost.innerHTML = '<div class="mc-empty">ซิงก์พอร์ตจาก Google Sheets เพื่อแสดงกราฟการเติบโตพอร์ต</div>';
+        return;
+      }
+      const isDaily = equityMode === 'daily';
+      const points = isDaily
+        ? portfolioHistory.map((p) => ({
+            date: p.date,
+            value: settings.baseCurrency === 'USD' ? p.value / (settings.usdThbRate || 34.5) : p.value,
+            cost: settings.baseCurrency === 'USD' ? p.cost / (settings.usdThbRate || 34.5) : p.cost,
+          }))
+        : buildSimulatedEquityCurve(result, assetSignalMap, 60);
+      const caption = isDaily
+        ? `บันทึกมูลค่าพอร์ตจริงรายวัน (${points.length} วัน)`
+        : `จำลองย้อนหลัง ${points.length} วันจากราคาตลาดจริงตามสัดส่วนพอร์ตปัจจุบัน`;
+      window.MarketCharts.mountEquityCurveChart(chartHost, {
+        points,
+        currency: settings.baseCurrency,
+        height: 230,
+        caption,
+      });
+    }
+  }
+
+  document.querySelectorAll('[data-eq-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      equityMode = btn.dataset.eqMode === 'daily' ? 'daily' : 'sim';
+      document.querySelectorAll('[data-eq-mode]').forEach((b) => b.classList.toggle('active', b === btn));
+      renderPortfolio();
+    });
+  });
 
   const DCA_CONFIG_KEY = 'ms-portfolio-dca-config';
   let dcaConfig = loadJson(DCA_CONFIG_KEY, {
@@ -821,6 +1057,7 @@ if (typeof document !== 'undefined') {
       ]);
       const nextMap = {};
       const nextZones = {};
+      const nextSignals = {};
       for (const res of [stocksRes, cryptoRes]) {
         if (res.status === 'fulfilled' && res.value.ok) {
           const snap = await res.value.json();
@@ -831,6 +1068,8 @@ if (typeof document !== 'undefined') {
               nextMap[key] = { price: a.price, name: a.name, currency: cur };
               if (!nextMap[a.symbol]) nextMap[a.symbol] = nextMap[key];
             }
+            nextSignals[key] = a;
+            if (!nextSignals[a.symbol]) nextSignals[a.symbol] = a;
             if (a.accumulationZone) {
               const z = {
                 accumulationZone: a.accumulationZone,
@@ -857,6 +1096,7 @@ if (typeof document !== 'undefined') {
       }
       priceMap = nextMap;
       zoneMap = nextZones;
+      assetSignalMap = nextSignals;
       if (status) status.textContent = `ซิงก์ราคาตลาดแล้ว (${Object.keys(nextMap).length} รายการ${liveFxNote})`;
     } catch {
       if (status) status.textContent = 'โหมดออฟไลน์ · ใช้ต้นทุนคำนวณสัดส่วน';

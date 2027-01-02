@@ -8,9 +8,11 @@ from portfolio_report import (
     already_sent_today,
     build_portfolio_flex,
     check_or_wait_schedule_time,
+    evaluate_portfolio_alerts,
     fetch_complete_portfolio,
     parse_portfolio_csv,
     parse_sheet_csv_url,
+    record_portfolio_history,
     send_once,
 )
 
@@ -206,6 +208,37 @@ class PortfolioReportTest(unittest.TestCase):
         self.assertIn('-฿500 (-50.0%)', flex_str)
         self.assertIn('(-50.00%)', flex['altText'])
         self.assertNotIn('--', flex['altText'])
+
+    def test_record_portfolio_history_and_alerts_in_flex(self):
+        csv_sample = '\n'.join([
+            'Ticker,Asset Class,Shares/Units,avg invest,Current Price,Current Value THB,Total invest CostTHB',
+            'BTCTHB,Crypto,0.1,3000000,1600000,160000,300000',
+            'NVDA,Stock (US),10,100,140,47600,34000',
+        ])
+        summary = parse_portfolio_csv(csv_sample)
+        with tempfile.TemporaryDirectory() as tmp:
+            hpath = Path(tmp) / 'history.json'
+            d1 = record_portfolio_history(hpath, '2026-12-30', {**summary, 'total_value_thb': 200000.0})
+            self.assertIsNone(d1)
+            d2 = record_portfolio_history(hpath, '2026-12-31', summary)
+            self.assertIsNotNone(d2)
+            self.assertAlmostEqual(d2['delta_thb'], 7600.0, places=2)
+
+        signals = {
+            'BTC': {'price': 48000, 'suggestedStop': 50000, 'accumulationZone': 'deep-value', 'accumulationScore': 95, 'score': 0},
+            'NVDA': {'price': 140, 'suggestedStop': 120, 'score': 75, 'earlyCycle': True},
+        }
+        alerts = evaluate_portfolio_alerts(summary, signals)
+        kinds = {a['kind'] for a in alerts}
+        self.assertIn('stop_breach', kinds)
+        self.assertIn('deep_value', kinds)
+        self.assertIn('breakout', kinds)
+        self.assertIn('concentration', kinds)
+
+        flex = build_portfolio_flex(summary, now=datetime(2026, 12, 31, 1, 0, tzinfo=timezone.utc), daily_delta=d2, alerts=alerts)
+        flex_str = str(flex)
+        self.assertIn('เทียบวันก่อน', flex_str)
+        self.assertIn('สัญญาณเฉพาะพอร์ตคุณ', flex_str)
 
 
 if __name__ == '__main__':

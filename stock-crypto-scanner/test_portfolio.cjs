@@ -1,5 +1,14 @@
 const assert = require('node:assert');
-const { calculatePortfolio, calculateRebalancePlan, validateHoldingInput, parseGoogleSheetUrl, parsePortfolioCsv } = require('./portfolio.js');
+const {
+  calculatePortfolio,
+  calculateRebalancePlan,
+  validateHoldingInput,
+  parseGoogleSheetUrl,
+  parsePortfolioCsv,
+  evaluateWebPortfolioAlerts,
+  buildSimulatedEquityCurve,
+  recordDailyPortfolioHistory,
+} = require('./portfolio.js');
 
 // 1. Multi-asset allocation with mixed THB & USD currencies
 const result = calculatePortfolio(
@@ -217,4 +226,50 @@ const thbUsCalcUsd = calculatePortfolio(thbUsParsed.holdings, { baseCurrency: 'U
 const mstrbUsd = thbUsCalcUsd.items.find((i) => i.symbol === 'MSTRB');
 assert.ok(Math.abs(mstrbUsd.valueBase - (30711.49 / 34)) < 1e-4, 'MSTRB must convert THB->USD properly in USD mode');
 
-console.log('Portfolio: multi-currency allocation, group breakdown, live P&L fallback, Google Sheets CSV/URL hardening, exact THB fidelity, US-THB detection, Target % and Smart DCA Rebalancer passed');
+// 9. Portfolio Intelligence: alerts, simulated 60D equity curve, and daily history log
+const signalMap = {
+  'US:NVDA': {
+    price: 115,
+    suggestedStop: 120, // breach!
+    score: 70,
+    earlyCycle: true,
+    accumulationZone: 'fair',
+    accumulationScore: 40,
+    returnHistory: [
+      { date: '2026-12-29', close: 100 },
+      { date: '2026-12-30', close: 110 },
+      { date: '2026-12-31', close: 120 },
+    ],
+  },
+  'Crypto:BTC': {
+    price: 50000,
+    suggestedStop: 45000,
+    score: 10,
+    earlyCycle: false,
+    accumulationZone: 'deep-value',
+    accumulationScore: 92,
+    mayerMultiple: 0.78,
+    returnHistory: [
+      { date: '2026-12-29', close: 48000 },
+      { date: '2026-12-30', close: 49000 },
+      { date: '2026-12-31', close: 50000 },
+    ],
+  },
+};
+const intelAlerts = evaluateWebPortfolioAlerts(result, signalMap);
+assert.ok(intelAlerts.some((a) => a.tone === 'stop' && a.symbol === 'NVDA'), 'Must detect ATR Stop breach');
+assert.ok(intelAlerts.some((a) => a.tone === 'breakout' && a.symbol === 'NVDA'), 'Must detect Breakout/Early Cycle');
+assert.ok(intelAlerts.some((a) => a.tone === 'dca' && a.symbol === 'BTC'), 'Must detect Deep Value DCA zone');
+assert.ok(intelAlerts.some((a) => a.tone === 'conc'), 'Must detect >25% concentration');
+
+const simCurve = buildSimulatedEquityCurve(result, signalMap, 60);
+assert.strictEqual(simCurve.length, 3);
+assert.strictEqual(simCurve[2].value, Number(result.totalValueBase.toFixed(2)), 'Final point must pin to exact live value');
+
+let hist = recordDailyPortfolioHistory([], '2026-12-30', { totalValueBase: 100000, totalCostBase: 90000 });
+hist = recordDailyPortfolioHistory(hist, '2026-12-30', { totalValueBase: 105000, totalCostBase: 90000 });
+hist = recordDailyPortfolioHistory(hist, '2026-12-31', { totalValueBase: 110000, totalCostBase: 90000 });
+assert.strictEqual(hist.length, 2, 'Daily history must dedup same date');
+assert.strictEqual(hist[0].value, 105000);
+
+console.log('Portfolio: multi-currency allocation, group breakdown, live P&L fallback, Google Sheets CSV/URL hardening, exact THB fidelity, US-THB detection, Portfolio Intelligence & Equity Curve, Target % and Smart DCA Rebalancer passed');
